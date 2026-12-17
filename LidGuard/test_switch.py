@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -115,7 +116,10 @@ class Transition(unittest.TestCase):
                  patch.object(switch,'wait_state'), patch.object(subprocess,'Popen', side_effect=start):
                 switch.swap(self.old,self.new)
             current = json.loads(self.state.read_text())
-            self.assertEqual(current['active'], self.initial['active'])
+            self.assertEqual(guard.work_token(current['active']), guard.work_token(self.initial['active']))
+            for chat, task in current['active'].items():
+                self.assertEqual(task['pid'], self.initial['active'][chat]['pid'])
+                self.assertEqual(task['expires'] - task['lastActivity'], guard.INACTIVITY_LIMIT)
             self.assertEqual(current['until'], 0)
             self.assertEqual(current['backend'], 'CodexLidGuard')
             self.assertEqual(current['last_signal'], 'on' if mode == 'timed' else 'off')
@@ -227,6 +231,109 @@ class Transition(unittest.TestCase):
         switch.run('disconnect-claude')
         self.assertEqual(json.loads(path.read_text()), {'other': True})
         self.assertEqual(json.loads(self.state.read_text()), self.initial)
+
+    def test_upgrade_failure_restores_known_commands_and_state(self):
+        script = self.home/providers.LEGACY
+        script.parent.mkdir(parents=True)
+        script.write_bytes(b'reference')
+        old = providers.hook_group(self.home, 'codex', legacy=True)
+        config = {'hooks': {e: [old] for e in guard.EVENTS}, 'user': True}
+        hooks = self.home/providers.PATHS['codex']
+        hooks.write_text(json.dumps(config))
+        with patch.object(providers, 'BUILD_18_SHA', hashlib.sha256(b'reference').hexdigest()), \
+             patch.object(switch, 'start_checked', side_effect=RuntimeError('no worker')), \
+             patch.object(guard, 'ensure_worker') as fallback:
+            with self.assertRaisesRegex(RuntimeError, 'no worker'):
+                switch.run('connect-codex')
+            fallback.assert_called_once()
+            self.assertEqual(json.loads(hooks.read_text()), config)
+            self.assertEqual(json.loads(self.state.read_text()), self.initial)
+            self.assertEqual(script.read_bytes(), b'reference')
+
+    def test_upgrade_confirms_worker_before_releasing_hooks(self):
+        # Start the bundled engine in a temporary home and FIFO.
+        spawned = []
+        real = subprocess.Popen
+        def start(args, **kwargs):
+            child = real(args, **kwargs)
+            if args[-1] == 'worker':
+                spawned.append(child)
+                self.workers.append(child)
+            return child
+        with patch.object(subprocess, 'Popen', side_effect=start):
+            switch.run('reconcile')
+            first = json.loads(self.state.read_text())
+            self.assertEqual(first['workerVersion'], guard.WORKER_VERSION)
+            switch.run('reconcile')
+            second = json.loads(self.state.read_text())
+            self.assertEqual(first['active'], second['active'])
+            self.assertEqual(len(spawned), 1)
+            self.assertEqual(spawned[0].pid, second['worker'])
+
+    def test_legacy_process_hands_off_its_lock_and_all_four_settings(self):
+        # No real provider settings or service. The old process only holds
+        # this fixture's lock. Reap it like launchd would after the handoff.
+        script = self.home/providers.LEGACY
+        script.parent.mkdir(parents=True)
+        script.write_text("import fcntl, time\n"
+                          "f = open('worker.lock', 'a+')\n"
+                          "fcntl.flock(f, fcntl.LOCK_EX)\n"
+                          "print('ready', flush=True)\n"
+                          "time.sleep(30)\n")
+        configs = {}
+        for tool, relative in providers.PATHS.items():
+            hooks = self.home/relative
+            hooks.parent.mkdir(parents=True, exist_ok=True)
+            old = providers.hook_group(self.home, tool, legacy=True)
+            section = providers.NAME if tool == 'antigravity' else 'hooks'
+            events = {e: [old] for e in providers.EVENTS[tool] if e not in guard.PROGRESS}
+            configs[tool] = json.dumps({section: events, 'custom': 1})
+            hooks.write_text(configs[tool])
+        p = subprocess.Popen([sys.executable, '-B', '-I', str(script), 'worker'],
+                             cwd=self.root, stdout=subprocess.PIPE)
+        self.workers.append(p)
+        with p.stdout:
+            self.assertEqual(p.stdout.readline(), b'ready\n')
+        reap = threading.Thread(target=p.wait, daemon=True)
+        reap.start()
+        self.initial.update(worker=p.pid, graceMinutes=17, manualUntil=time.time() + 1800)
+        self.state.write_text(json.dumps(self.initial))
+        real = subprocess.Popen
+
+        def start(args, **kwargs):
+            child = real(args, **kwargs)
+            if args[-1] == 'worker':
+                self.workers.append(child)
+            return child
+
+        with patch.object(switch, 'TARGET', script), patch.object(subprocess, 'Popen', side_effect=start), \
+             patch.object(providers, 'BUILD_18_SHA', hashlib.sha256(script.read_bytes()).hexdigest()):
+            for tool, relative in providers.PATHS.items():
+                self.assertEqual(providers.configure(self.home, tool, 'status'), 'upgrade')
+                switch.run('connect-' + tool)
+                self.assertEqual(providers.configure(self.home, tool, 'status'), 'ready')
+                hooks = self.home/relative
+                self.assertEqual(json.loads(hooks.read_text())['custom'], 1)
+                self.assertIn(configs[tool], [b.read_text() for b in hooks.parent.glob('*.bak')])
+            switch.run('reconcile')
+        reap.join(timeout=1)
+        self.assertFalse(reap.is_alive())
+        result = json.loads(self.state.read_text())
+        self.assertEqual(len(self.workers), 2)
+        self.assertEqual(result['worker'], self.workers[-1].pid)
+        self.assertEqual(result['manualUntil'], self.initial['manualUntil'])
+        self.assertEqual(result['graceMinutes'], 17)
+        self.assertEqual(set(result['active']), set(self.initial['active']))
+        self.assertTrue(all(job['expires'] > time.time() for job in result['active'].values()))
+
+    def test_unidentified_worker_is_never_signalled(self):
+        self.initial['worker'] = os.getpid()
+        self.state.write_text(json.dumps(self.initial))
+        with patch.object(guard, 'live', return_value=True), patch.object(os, 'kill') as kill:
+            with self.assertRaises((RuntimeError, OSError, subprocess.SubprocessError)):
+                switch.run('reconcile')
+            kill.assert_not_called()
+            self.assertEqual(json.loads(self.state.read_text()), self.initial)
 
     def test_disconnect_stops_only_selected_tool_and_ignores_late_hooks(self):
         self.initial['active']['chat-a']['provider'] = 'gemini'

@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class SettingsModel: ObservableObject {
     @Published var showWelcome = false
+    @Published var upgrading = false
     @Published var page: SettingsPage = .power
     @Published private(set) var state: SettingsState
     private let read: () -> SettingsState
@@ -88,6 +89,16 @@ struct StatusMenu: View {
             if let screen = s.menuRemote { row(.remote, "display", L("원격 화면", "Remote display"), screen) }
         }
         .padding(.horizontal, 7).padding(.vertical, 6)
+        if let minutes = s.power.expiring(at: Date().timeIntervalSince1970) {
+            separator
+            VStack(alignment: .leading, spacing: 7) {
+                Text(L("활동 신호가 없으면 \(minutes)분 후 작업 감지가 끝납니다.", "Without activity, task detection ends in \(minutes) min."))
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(L("지금부터 1시간 깨어 있기", "Stay awake for one hour")) { model.perform(.manual(.extend)) }
+                    .disabled(!s.canConfigure || !s.power.serviceReady)
+                    .accessibilityIdentifier("extend-work")
+            }.padding(12)
+        }
         if s.canStart || s.power.manualSeconds != 0 {
             separator
             let stopping = s.power.manualSeconds != 0
@@ -321,7 +332,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func height(for page: SettingsPage) -> CGFloat {
         switch page {
-        case .power: return 422
+        case .power: return 494
         case .hotspot: return 468
         case .remote: return model.state.power.lidClosed == true || !model.state.remoteEnabled ? 406 : 348
         }
@@ -471,7 +482,7 @@ struct SettingsContent: View {
                     }
                     Button(L("연동 및 전원 서비스 제거…", "Remove Integrations and Service…")) { model.perform(.remove) }
                 } label: {
-                    Text(L("버전 ", "Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0"))
+                    Text(L("버전 ", "Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.1"))
                 }.menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel(L("앱 및 서비스 관리", "Manage app and service"))
             }
@@ -486,7 +497,7 @@ struct SettingsContent: View {
             }
         }
         .sheet(isPresented: $model.showWelcome) {
-            WelcomeView(model: model, selected: AppPreferences.detected()).interactiveDismissDisabled()
+            WelcomeView(model: model, selected: model.upgrading ? s.upgrades : AppPreferences.detected()).interactiveDismissDisabled()
         }
         .sheet(isPresented: $showsPhoneSetup) { PhoneSetupView() }
     }
@@ -509,16 +520,29 @@ struct SettingsContent: View {
         group(L("작업 자동 감지", "Automatic task detection")) {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
                 ForEach(WorkProvider.allCases, id: \.self) { tool in
-                    Toggle(tool.name, isOn: Binding(
-                        get: { s.detects(tool) },
-                        set: { model.perform(.provider(tool, $0)) }))
-                        .toggleStyle(.checkbox)
-                        .help(s.missingProviders.contains(tool) ? L("선택하면 작업 감지 설정을 추가합니다.", "Select to add task hooks.") : tool.name)
-                        .accessibilityIdentifier("detect-" + tool.rawValue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle(tool.name, isOn: Binding(
+                            get: { s.detects(tool) },
+                            set: { model.perform(.provider(tool, $0)) }))
+                            .toggleStyle(.checkbox)
+                            .help(s.missingProviders.contains(tool) ? L("선택하면 작업 감지 설정을 추가합니다.", "Select to add task hooks.") : tool.name)
+                            .accessibilityIdentifier("detect-" + tool.rawValue)
+                        Text(s.detectionStatus(tool)).font(.caption).foregroundStyle(.secondary)
+                            .padding(.leading, 20)
+                    }
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 13)
             .disabled(!s.canConfigure)
+            if WorkProvider.allCases.contains(where: { s.detects($0) && s.power.checks[$0.rawValue] != "verified" }) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(L("도구를 다시 열고 짧은 작업을 끝내세요. 신호가 없으면 도구 설정을 확인하고 다시 연결하세요.", "Restart the tool and complete a short task. If no signal arrives, check its settings and reconnect."))
+                    if s.detects(.codex) && s.power.checks["codex"] != "verified" {
+                        Text(L("Codex 설정의 Hooks에서 변경된 명령을 승인하세요.", "Approve changed commands in Codex Settings → Hooks."))
+                    }
+                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.bottom, 10)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Divider().padding(.leading, 14)
             GracePicker(minutes: s.power.graceMinutes) { model.perform(.grace($0)) }
                 .disabled(!s.canConfigure)

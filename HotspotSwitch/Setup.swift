@@ -58,8 +58,8 @@ extension WorkProvider {
 
     var events: String {
         switch self {
-        case .codex: return "UserPromptSubmit · Stop · Interrupt · SessionEnd"
-        case .claude: return "UserPromptSubmit · Stop · StopFailure · SessionEnd"
+        case .codex: return "UserPromptSubmit · PreToolUse · PostToolUse · Stop · Interrupt · SessionEnd"
+        case .claude: return "UserPromptSubmit · PreToolUse · PostToolUse · Stop · StopFailure · SessionEnd"
         case .antigravity: return "PreInvocation · Stop"
         case .gemini: return "BeforeAgent · AfterAgent · SessionEnd"
         }
@@ -71,6 +71,7 @@ struct WelcomeView: View {
     @State var selected: Set<WorkProvider>
     @State private var login = true
     @State private var details = false
+    @State private var hotspot = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -78,7 +79,15 @@ struct WelcomeView: View {
                 .font(.title2.bold())
             Text(L("작업 중에 덮개를 닫으면 잠자기를 막고, 마지막 작업이 끝난 뒤 20분 더 유지합니다.", "Close the lid during a task to stay awake. Protection lasts 20 minutes after the last task ends."))
                 .fixedSize(horizontal: false, vertical: true)
-            if model.state.power.service == "missing" {
+            if model.upgrading {
+                Text(L("기존 명령을 백업하고 앱에 포함된 작업 감지기로 전환합니다. 직접 수정한 명령은 유지합니다.", "Back up existing hooks and switch to the built-in task detector. Custom commands are preserved."))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !model.state.power.serviceReady {
+                Text(model.state.power.status).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if model.state.power.service == "missing" || model.state.power.needsRepair {
                 Button(L("전원 서비스 설치…", "Install Power Service…")) { model.perform(.power) }
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -111,14 +120,21 @@ struct WelcomeView: View {
                     }
                 }
             }.padding(14).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-            Toggle(L("로그인 시 자동 실행", "Start at login"), isOn: $login)
+            if !model.upgrading {
+                Toggle(L("로그인 시 자동 실행", "Start at login"), isOn: $login)
+                Toggle(L("다음 단계에서 iPhone 핫스팟 설정", "Set up iPhone hotspot next"), isOn: $hotspot)
+            }
+            if let message = model.state.message {
+                Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button(L("나중에", "Later")) { model.perform(.skipSetup) }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(selected.isEmpty ? L("수동으로 시작", "Use timers") : L("선택한 도구 연결", "Connect selected tools")) {
-                    model.perform(.welcome(selected, login))
+                Button(selected.isEmpty ? (model.upgrading ? L("기존 설정 유지", "Keep current settings") : L("수동으로 시작", "Use timers")) : L("선택한 도구 연결", "Connect selected tools")) {
+                    model.perform(.welcome(selected, !model.upgrading && login, hotspot))
                 }.keyboardShortcut(.defaultAction)
-            }
+                    .disabled(!model.state.power.serviceReady)
+            }.disabled(model.state.busy)
         }.padding(24).frame(width: 446)
     }
 }

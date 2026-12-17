@@ -119,8 +119,41 @@ struct PowerTests {
         test(workOnly.watchAngle(job) && workOnly.preCloseWork(job, closing: true))
         workOnly.lid = true
         test(workOnly.request(closing: true) == .none)
+        let oldTasks: [String:Any] = ["active": ["old": ["expires": 100.0]], "graceMinutes": 20]
+        test(PowerSnapshot.tasks(oldTasks, now: 99, closed: true).active.count == 1)
+        test(PowerSnapshot.tasks(oldTasks, now: 100, closed: true).active.isEmpty)
+        test(PowerSnapshot.tasks(oldTasks, now: 200, closed: true).until == 1300)
+        test(PowerSnapshot.tasks(oldTasks, now: 200, closed: false).until == 0)
+        var expiring = state(active: 1)
+        expiring.nextExpiry = 800
+        test(expiring.expiring(at: 199) == nil && expiring.expiring(at: 200) == 10)
+        test(expiring.expiring(at: 799) == 1 && expiring.expiring(at: 800) == nil)
+        expiring.manualSeconds = -1
+        test(expiring.expiring(at: 200) == nil)
+        test(state().serviceReady && !state(.integrated, "missing").serviceReady)
+        test(PowerResources.Command.manual(.extend).argument == "manual-extend")
         test(state().canMaintain && !job.canMaintain && !state(closed: true).canMaintain)
         test(!state(seconds: 20).canMaintain && !manual.canMaintain)
+        var unreadable = state()
+        unreadable.stateReadable = false
+        test(!unreadable.canMaintain)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        test(PowerSnapshot.loadState(file)?.isEmpty == true)
+        try! Data(#"{"active":{},"manualUntil":-1,"until":0}"#.utf8).write(to: file)
+        test(PowerSnapshot.loadState(file) != nil)
+        try! Data(#"{"active":[]}"#.utf8).write(to: file)
+        test(PowerSnapshot.loadState(file) == nil)
+        try! FileManager.default.removeItem(at: file)
+        var info: [String:Any] = ["SUFeedURL": "https://localhost/appcast.xml",
+            "SUPublicEDKey": Data(repeating: 1, count: 32).base64EncodedString(),
+            "SURequireSignedFeed": true, "SUVerifyUpdateBeforeExtraction": true,
+            "SURequireFeedBundleIdentifier": true, "SUAllowsPackageUpdates": true]
+        test(UpdatePolicy.configured(info))
+        for key in info.keys {
+            test(!UpdatePolicy.configured(info.filter { $0.key != key }))
+        }
+        info["SUFeedURL"] = "http://localhost/appcast.xml"
+        test(!UpdatePolicy.configured(info))
         var moving = LidTransition()
         var battery = sample
         test(battery.watchAngle(job))

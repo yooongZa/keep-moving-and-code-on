@@ -16,7 +16,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             if Bundle.main.object(forInfoDictionaryKey: "KMManualShortcuts") as? Bool != true && PhoneFiles(folder: Bundle.main.resourceURL) == nil {
                 print("iPhone shortcut resources missing or invalid"); exit(1)
             }
-            print("KEEP MOVING AND CODE ON 3.0 · power resources verified")
+            print("KEEP MOVING AND CODE ON 3.0.1 · power resources verified")
             return
         }
         if CommandLine.arguments.contains("--check") {
@@ -69,6 +69,10 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     private let powerQueue = DispatchQueue(label: "local.yongza.HotspotSwitch.settings", qos: .userInitiated)
     private var missingProviders = Set(WorkProvider.allCases)
     private var initialSetup: Timer?
+    private var expiryTimer: Timer?
+    private var warnedDeadline: TimeInterval?
+    private var hookStatus: [String:String] = [:]
+    private let reviewedUpgrade = "ReviewedBuiltInHooks19"
     private var editingPhone = false
     private var savingPhone = false
     private var phoneError: String?
@@ -97,11 +101,12 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         monitor.powerChanged = { [weak self] in self?.ac.poll() }
         monitor.start()
         let initial = PowerSnapshot.read()
-        if initial.hook == .integrated && initial.manualSeconds != 0 && !initial.paused {
-            powerQueue.async { _ = PowerResources.run(.restoreManual) }
+        resumeTracking()
+        expiryTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in self?.checkDeadline() }
         }
-        checkProviders()
-        monitor.log("KEEP MOVING AND CODE ON v3.0 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
+        checkProviders(atLaunch: true)
+        monitor.log("KEEP MOVING AND CODE ON v3.0.1 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
         remote.poweredProtection = { [weak self] in self?.ac.holding == true }
         remote.start { [weak self] message in self?.monitor.log(message) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke),
@@ -132,7 +137,28 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         openSettings(nil)
         return true
     }
-    @MainActor @objc private func woke() { checkFirstOpen(); monitor.wake() }
+    @MainActor @objc private func woke() {
+        resumeTracking()
+        checkFirstOpen()
+        checkDeadline()
+        monitor.wake()
+    }
+    private func resumeTracking() {
+        powerQueue.async { [weak self] in
+            guard !PowerResources.run(.reconcile) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.powerNote(L("덮개를 열고 작업 감지 설정을 확인하세요.", "Open the lid and check task detection settings."))
+            }
+        }
+    }
+    @MainActor private func checkDeadline() {
+        let current = PowerSnapshot.read()
+        guard let minutes = current.expiring(at: Date().timeIntervalSince1970),
+              current.nextExpiry != warnedDeadline, NSScreen.main != nil else { return }
+        warnedDeadline = current.nextExpiry
+        showBanner(L("활동 신호가 없으면 \(minutes)분 후 감지가 끝납니다. 메뉴에서 1시간 연장할 수 있습니다.",
+                     "Task detection expires in \(minutes) min without activity. Use the menu to stay awake for an hour."))
+    }
     @objc private func screenOn() {
         monitor.wake()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -206,12 +232,23 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         monitor.log(text)
         showBanner(text)
     }
-    private func checkProviders() {
+    private func checkProviders(atLaunch: Bool = false) {
         powerQueue.async { [weak self] in
-            let missing = PowerResources.missingProviders()
+            let status = PowerResources.providerStatus()
             DispatchQueue.main.async { [weak self] in
-                self?.missingProviders = missing
-                self?.model.refresh()
+                guard let self else { return }
+                self.hookStatus = status
+                self.missingProviders = Set(WorkProvider.allCases.filter { status[$0.rawValue] != "ready" })
+                self.model.refresh()
+                if atLaunch && UserDefaults.standard.bool(forKey: AppPreferences.complete) &&
+                        !UserDefaults.standard.bool(forKey: self.reviewedUpgrade) &&
+                        !self.model.state.upgrades.isEmpty {
+                    self.model.upgrading = true
+                    self.initialSetup = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+                        DispatchQueue.main.async { [weak self] in self?.checkFirstOpen() }
+                    }
+                    self.checkFirstOpen()
+                }
             }
         }
     }
@@ -323,25 +360,35 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         }
     }
 
-    @MainActor private func completeWelcome(_ tools: Set<WorkProvider>, login: Bool) {
-        guard !powerBusy else { return }
-        model.showWelcome = false
+    @MainActor private func closeWelcome() {
         UserDefaults.standard.set(true, forKey: AppPreferences.complete)
-        if login { setLaunchAtLogin(true) }
-        model.page = .hotspot
-        guard !tools.isEmpty else { return }
+        UserDefaults.standard.set(true, forKey: reviewedUpgrade)
+        model.showWelcome = false
+        model.upgrading = false
+    }
+
+    @MainActor private func completeWelcome(_ tools: Set<WorkProvider>, login: Bool, hotspot: Bool) {
+        guard !powerBusy, PowerSnapshot.read().serviceReady else { return }
         powerBusy = true
+        lastPowerNote = nil
         let complete: @Sendable @MainActor ([WorkProvider]) -> Void = { [weak self] failed in
-                guard let self else { return }
-                self.powerBusy = false
-                self.checkProviders()
-                if !failed.isEmpty {
-                    self.model.page = .power
-                    self.powerNote(L("설정을 확인해 주세요 · ", "Check settings for ") + failed.map(\.name).joined(separator: ", "))
-                } else if tools.contains(.codex) {
-                    self.powerNote(L("Codex 설정의 Hooks에서 명령을 승인하세요.", "Approve the commands in Codex Settings → Hooks."))
-                } else { self.powerNote(L("연결한 도구를 다시 실행하세요.", "Restart the tools you connected.")) }
-                self.model.refresh()
+            guard let self else { return }
+            self.powerBusy = false
+            self.checkProviders()
+            defer { self.model.refresh() }
+            guard failed.isEmpty, PowerSnapshot.read().serviceReady else {
+                self.powerNote(failed.isEmpty ? L("전원 서비스를 확인하고 다시 시도하세요.", "Check the power service and retry.") :
+                    L("설정을 확인한 뒤 다시 연결하세요 · ", "Check settings and retry · ") + failed.map(\.name).joined(separator: ", "))
+                return
+            }
+            self.closeWelcome()
+            if login { self.setLaunchAtLogin(true) }
+            self.model.page = hotspot ? .hotspot : .power
+            if tools.contains(.codex) {
+                self.powerNote(L("Codex 설정의 Hooks에서 명령을 승인하세요.", "Approve the commands in Codex Settings → Hooks."))
+            } else if !tools.isEmpty {
+                self.powerNote(L("연결한 도구를 다시 실행하세요.", "Restart the tools you connected."))
+            }
         }
         powerQueue.async {
             let failed = WorkProvider.allCases.filter { tools.contains($0) && !PowerResources.run(.connect($0)) }
@@ -441,6 +488,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             wifiMenu: WiFiMenu.optedIn, accessibility: AXIsProcessTrusted(), trip: Store.read(),
             remoteEnabled: remote.enabled, remoteStatus: remote.status)
 
+        snapshot.hookStatus = hookStatus
         snapshot.hotspot = monitor.hotspot
         snapshot.editingPhone = editingPhone
         snapshot.savingPhone = savingPhone
@@ -490,10 +538,10 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         case .remove: manageService(remove: true)
         case .updateService: manageService(remove: false)
         case .updateApp: updater.check()
-        case .welcome(let tools, let login): completeWelcome(tools, login: login)
+        case .welcome(let tools, let login, let hotspot):
+            completeWelcome(tools, login: login, hotspot: hotspot)
         case .skipSetup:
-            UserDefaults.standard.set(true, forKey: AppPreferences.complete)
-            model.showWelcome = false
+            if !powerBusy { closeWelcome() }
         case .editPhone(let editing):
             guard !savingPhone, editingPhone != editing else { return }
             editPhone(editing)
@@ -515,10 +563,17 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             runPower(.grace(minutes))
         case .provider(let tool, let enabled):
             guard currentSettings().canConfigure else { return }
+            if enabled && !currentSettings().power.serviceReady {
+                powerNote(L("전원 서비스를 먼저 확인하세요.", "Check the power service first."))
+                return
+            }
             if enabled && missingProviders.contains(tool) {
                 let alert = NSAlert()
                 alert.messageText = L("\(tool.name) 작업을 자동으로 감지할까요?", "Detect \(tool.name) tasks automatically?")
                 alert.informativeText = L("작업 시작과 종료를 알리는 명령을 \(tool.name) 사용자 설정에 추가합니다.", "This adds commands to your \(tool.name) settings to report when tasks start and finish.")
+                if hookStatus[tool.rawValue] == "upgrade" {
+                    alert.informativeText = L("기존 명령을 백업하고 앱에 포함된 작업 감지기로 전환합니다.", "Your existing commands will be backed up and switched to the built-in detector.")
+                }
                 alert.addButton(withTitle: L("연동", "Connect"))
                 alert.addButton(withTitle: L("취소", "Cancel"))
                 if alert.runModal() == .alertFirstButtonReturn { runPower(.connect(tool)) }
@@ -532,7 +587,10 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             }
         case .manual(let mode):
             let state = currentSettings()
-            guard mode == .stop ? state.canConfigure : state.canStart else { return }
+            if mode == .extend {
+                guard state.canConfigure, state.power.serviceReady,
+                      state.power.expiring(at: Date().timeIntervalSince1970) != nil else { return }
+            } else if mode == .stop ? !state.canConfigure : !state.canStart { return }
             if mode == .stop && state.power.lidClosed != false {
                 let alert = NSAlert()
                 alert.messageText = L("수동 잠자기 방지를 끝낼까요?", "Stop the manual Keep Awake timer?")

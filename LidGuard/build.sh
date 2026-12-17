@@ -14,7 +14,7 @@ scripts="$work/scripts"
 mkdir -p "$scripts"
 clang -std=c11 -Wall -Wextra -Werror Tests.c -o "$work/TestRules"
 "$work/TestRules"
-/usr/bin/python3 -B -m unittest -q test_guard test_switch test_work_modes test_provider_config
+/usr/bin/python3 -B -m unittest -q test_guard test_deadlines test_switch test_work_modes test_provider_config
 binary="$scripts/$label"
 clang -Wall -Wextra -Werror -fobjc-arc -mmacosx-version-min=14.0 -O2 -framework IOKit -framework Foundation -framework SystemConfiguration LidGuard.m -o "$binary"
 

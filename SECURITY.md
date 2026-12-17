@@ -14,11 +14,11 @@ Open this repository’s **Security → Report a vulnerability** form. Include t
 | --- | --- |
 | App preferences · 앱 설정 | Hotspot name and security type, options · 핫스팟 이름과 보안 방식, 사용자가 선택한 옵션 |
 | `~/Library/Application Support/HotspotSwitch` | Network return state and recent events · 이전 Wi-Fi로 돌아갈 때 필요한 정보와 최근 동작 |
-| `~/Library/Application Support/Codex-Amphetamine/state.json` | Hashed task identifiers, process IDs, timers and settings · 해시 처리한 작업 식별자, 프로세스 번호, 타이머와 설정 |
+| `~/Library/Application Support/Codex-Amphetamine/state.json` | Hashed task identifiers, process IDs, a hash of the process start time and executable name, last activity, expiry, hook verification status, timers and settings · 해시 처리한 작업 식별자, 프로세스 번호, 시작 시각과 실행 파일 이름의 해시, 마지막 활동 시각, 만료 시각, 도구별 신호 확인 상태, 타이머와 설정 |
 
-Hooks read task events locally. The bridge stores no prompts or responses. Existing settings are backed up beside each edited file as hidden `.bak` files. Those backups may contain unrelated private settings and can remain after removal. Review them locally. Keep settings, backups, raw logs and QR links out of issue reports.
+Hooks read task events locally. The bridge stores no prompts, responses, command text or tool output. Existing settings are backed up beside each edited file as hidden `.bak` files. Those backups may contain unrelated private settings and can remain after removal. Review them locally. Keep settings, backups, raw logs and QR links out of issue reports.
 
-작업 감지 스크립트는 Mac에서 작업 신호를 읽으며 프롬프트와 답변을 저장하지 않습니다. 도구 설정 파일을 수정하기 전에 같은 폴더에 숨김 파일로 백업합니다. 확장자는 `.bak`입니다. 이 파일에는 다른 설정과 비밀 정보가 남을 수 있으며 연동을 해제한 다음에도 보관됩니다. 설정 파일, 백업, 원본 로그와 QR 링크는 공개 이슈에 올리지 마세요.
+작업 감지 스크립트는 Mac에서 작업 신호를 읽으며 질문과 답변, 명령 본문과 도구 출력을 저장하지 않습니다. 도구 설정 파일을 수정하기 전에 같은 폴더에 숨김 파일로 백업합니다. 확장자는 `.bak`입니다. 이 파일에는 다른 설정과 비밀 정보가 남을 수 있으며 연동을 해제한 다음에도 보관됩니다. 설정 파일, 백업, 원본 로그와 QR 링크는 공개 이슈에 올리지 마세요.
 
 The app checks connectivity with [Apple](https://captive.apple.com/hotspot-detect.html). Location access lets it read Wi-Fi names. Accessibility access is optional and permits the app to control the Mac through the Wi-Fi menu. Only enable it if needed. The system power service handles short-lived requests from the active login session. It receives no prompt data.
 

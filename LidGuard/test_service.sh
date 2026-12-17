@@ -28,6 +28,7 @@ case "$1" in
     print) test -e "$sandbox/loaded" ;;
     bootstrap)
         test "$3" = "$job"
+        if test -f "$sandbox/fail-always"; then exit 1; fi
         if test -f "$sandbox/fail"; then rm "$sandbox/fail"; exit 1; fi
         mkdir -p "$run"
         mkfifo "$run/request"
@@ -90,6 +91,17 @@ seal
 reject install 'restoring previous installation'
 cmp "$bin" "$sandbox/first"
 test -e "$sandbox/loaded"
+echo unknown > "$sandbox/lid"
+reject install 'Open the lid'
+cmp "$bin" "$sandbox/first"
+touch "$sandbox/fail-always"
+echo 0 > "$sandbox/lid"
+reject install 'Backup retained at'
+saved=$(sed -n 's/.*Backup retained at //p' "$sandbox/errors")
+cmp "$saved/bin" "$sandbox/first"
+cmp "$saved/job" "$job"
+rm "$sandbox/fail-always"
+"$sandbox/fakes/launchctl" bootstrap system "$job"
 echo 1 > "$sandbox/lid"
 reject install 'Open the lid'
 reject remove 'Open the lid'

@@ -42,8 +42,8 @@ class ProviderConfigTests(unittest.TestCase):
         self.assertEqual(self.cli('install', '--only', *p.PATHS), ready)
         self.assertEqual(self.cli('status'), ready)
         expected = {
-            'codex': {'UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd'},
-            'claude': {'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd'},
+            'codex': {'UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd', 'PreToolUse', 'PostToolUse'},
+            'claude': {'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd', 'PreToolUse', 'PostToolUse'},
             'gemini': {'BeforeAgent', 'AfterAgent', 'SessionEnd'},
             'antigravity': {'PreInvocation', 'Stop'},
         }
@@ -177,7 +177,7 @@ class ProviderConfigTests(unittest.TestCase):
             self.assertEqual(settings.read_text(), text)
             self.assertFalse((self.home/p.PATHS['codex']).exists())
 
-    def test_legacy_groups_are_preserved_and_only_known_ones_can_be_removed(self):
+    def test_only_known_legacy_groups_are_migrated_with_backups(self):
         legacy = self.home/p.LEGACY
         legacy.parent.mkdir(parents=True)
         legacy.write_text('stand-in for 2.8')
@@ -189,13 +189,17 @@ class ProviderConfigTests(unittest.TestCase):
                 config = {section: {event: [group] for event in p.EVENTS[provider]}, 'other': True}
                 path = self.put(provider, config)
                 before = path.read_bytes()
-                self.assertEqual(p.configure(self.home, provider, 'status'), 'ready')
-                self.assertEqual(p.configure(self.home, provider, 'install'), 'ready')
-                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(p.configure(self.home, provider, 'status'), 'upgrade')
                 legacy.write_text('customized')
-                self.assertEqual(p.configure(self.home, provider, 'uninstall'), 'conflict')
-                self.assertEqual(path.read_bytes(), before)
+                for operation in ('install', 'uninstall'):
+                    self.assertEqual(p.configure(self.home, provider, operation), 'conflict')
+                    self.assertEqual(path.read_bytes(), before)
                 legacy.write_bytes(original)
+                self.assertEqual(p.configure(self.home, provider, 'install'), 'ready')
+                self.assertIn(before, [b.read_bytes() for b in path.parent.glob('.*.bak')])
+                self.assertEqual(p.configure(self.home, provider, 'install'), 'ready')
+                for entries in json.loads(path.read_bytes())[section].values():
+                    self.assertEqual(entries, [p.hook_group(self.home, provider)])
                 self.assertEqual(p.configure(self.home, provider, 'uninstall'), 'missing')
                 self.assertEqual(json.loads(path.read_text()), {'other': True})
                 self.assertEqual(legacy.read_bytes(), original)

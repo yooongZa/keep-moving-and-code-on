@@ -59,11 +59,11 @@ elif [ "$mode" = remove ]; then
     exit 0
 fi
 
+snapshot=$("$src/$label" --check)
+case " $snapshot " in *" lid=0 "*) ;; *) fail 'Open the lid before changing the power service' ;; esac
 if [ "$old" = yes ] && [ "$mode" = install ] && [ "$previous" = "$hash" ] && ready; then
     exit 0
 fi
-snapshot=$("$src/$label" --check)
-case " $snapshot " in *" lid=0 "*) ;; *) fail 'Open the lid before changing the power service' ;; esac
 if exists "$bin.owned"; then
     regular "$bin.owned" && [ "$(cat "$bin.owned")" = restore ] || fail 'Unknown power setting owner'
     if [ "$mode" = install ] && loaded; then fail 'Stop power protection before updating'; fi
@@ -80,24 +80,43 @@ backup=$(mktemp -d "${bin%/*}/.$label.XXXXXXXX")
 wasRunning=no
 if loaded; then wasRunning=yes; fi
 changed=no
+restore_previous() {
+    if loaded; then launchctl bootout "system/$label" || return 1; fi
+    if [ "$old" = yes ]; then
+        # Preserve the originals until both files and service startup are verified.
+        cp -p "$backup/bin" "$bin" || return 1
+        cp -p "$backup/job" "$job" || return 1
+        if [ -f "$backup/seal" ]; then
+            cp -p "$backup/seal" "$seal" || return 1
+        else
+            rm -f "$seal" || return 1
+        fi
+        cmp -s "$backup/bin" "$bin" && cmp -s "$backup/job" "$job" || return 1
+        if [ "$wasRunning" = yes ]; then
+            launchctl bootstrap system "$job" || return 1
+            for attempt in 1 2 3 4 5 6 7 8; do
+                if ready; then return 0; fi
+                sleep 1
+            done
+            return 1
+        fi
+    else
+        rm -f "$bin" "$job" "$seal" "$run/status" "$run/status.new" "$run/request" "$run/lock" || return 1
+        if [ -d "$run" ]; then rmdir "$run" || return 1; fi
+    fi
+}
 recover() {
     result=$?
-    trap - EXIT HUP INT TERM
+    trap - EXIT
+    trap '' HUP INT TERM
     if [ "$result" -ne 0 ] && [ "$changed" = yes ]; then
         echo 'LidGuard: restoring previous installation' >&2
-        if loaded; then launchctl bootout "system/$label"; fi
-        if [ "$old" = yes ]; then
-            mv -f "$backup/bin" "$bin"
-            mv -f "$backup/job" "$job"
-        else
-            rm -f "$bin" "$job" "$run/status" "$run/status.new" "$run/request" "$run/lock"
-            if [ -d "$run" ]; then rmdir "$run"; fi
+        if ! restore_previous; then
+            echo "LidGuard: service recovery failed. Backup retained at $backup" >&2
+            exit 1
         fi
-        if [ -f "$backup/seal" ]; then mv -f "$backup/seal" "$seal"; else rm -f "$seal"; fi
-        if [ "$wasRunning" = yes ]; then launchctl bootstrap system "$job"; fi
     fi
-    rm -f "$backup/bin" "$backup/job" "$backup/seal" "$backup/new" "$backup/plist" "$backup/hash"
-    rmdir "$backup"
+    rm -rf "$backup" || echo "LidGuard: remove temporary files at $backup" >&2
     exit "$result"
 }
 trap recover EXIT

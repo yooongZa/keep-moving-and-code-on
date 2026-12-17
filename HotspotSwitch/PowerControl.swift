@@ -17,7 +17,7 @@ enum WorkProvider: String, CaseIterable {
 }
 
 enum ManualMode: Equatable {
-    case timed(Int), unlimited, stop
+    case timed(Int), unlimited, stop, extend
 
     static func duration(_ text: String) -> ManualMode? {
         guard let minutes = Int(text.trimmingCharacters(in: .whitespaces)),
@@ -130,6 +130,31 @@ struct PowerSnapshot: Equatable {
     var disabledProviders: Set<WorkProvider> = []
     var activeProviders: Set<WorkProvider> = []
     var externalPowerConnected: Bool? = nil
+    var checks: [String: String] = [:]
+    var nextExpiry: TimeInterval?
+    var stateReadable = true
+    var serviceReady: Bool {
+        hook == .integrated && ["idle", "active", "expired", "arming"].contains(service)
+    }
+    func expiring(at now: TimeInterval) -> Int? {
+        guard let deadline = nextExpiry, active > 0, !paused, manualSeconds != -1,
+              deadline > now, deadline - now <= 600, manualSeconds < 3600 else { return nil }
+        return Int(ceil((deadline - now) / 60))
+    }
+
+    // The worker may still be resuming from sleep. Project the same deadlines
+    // before deciding whether a handoff, uninstall or update can start.
+    static func tasks(_ state: [String:Any], now: TimeInterval, closed: Bool?)
+        -> (active: [String:Any], until: TimeInterval, next: TimeInterval?) {
+        let all = state["active"] as? [String:Any] ?? [:]
+        let deadlines = all.compactMapValues { ($0 as? [String:Any])?["expires"] as? Double }
+        let active = all.filter { (deadlines[$0.key] ?? .infinity) > now }
+        var until = state["until"] as? Double ?? 0
+        if !all.isEmpty && active.isEmpty, let last = deadlines.values.max() {
+            until = closed == true ? last + Double(GracePeriod.stored(state["graceMinutes"]) * 60) : 0
+        }
+        return (active, until, deadlines.values.filter { $0 > now }.min())
+    }
     var hasAutoWork: Bool { hook == .integrated && !acPaused && active > 0 }
     static func providers(_ active: [String:Any]) -> Set<WorkProvider> {
         Set(active.values.compactMap {
@@ -232,22 +257,36 @@ struct PowerSnapshot: Equatable {
     static func ownsRequest(mode: mode_t, owner: uid_t, user: uid_t) -> Bool {
         (mode & S_IFMT) == S_IFIFO && (mode & 0o777) == 0o200 && user != 0 && user == owner
     }
+    static func loadState(_ file: URL) -> [String:Any]? {
+        do {
+            guard let state = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String:Any],
+                  state["active"] == nil || state["active"] is [String:Any],
+                  state["manualUntil"] == nil || state["manualUntil"] is Double,
+                  state["until"] == nil || state["until"] is Double else { return nil }
+            return state
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:] // No hook or timer has run on this account yet.
+        } catch {
+            return nil
+        }
+    }
     static func read() -> PowerSnapshot {
         let home = FileManager.default.homeDirectoryForCurrentUser
         // The bundled engine also runs on accounts with no CLI or hooks.
         let kind: HookKind = FileManager.default.isReadableFile(atPath: PowerResources.file("codex_awake.py").path) ? .integrated : .changed
         let file = home.appendingPathComponent("Library/Application Support/Codex-Amphetamine/state.json")
-        let data = (try? Data(contentsOf: file)) ?? Data()
-        let state = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] ?? [:]
+        let loaded = loadState(file)
+        let state = loaded ?? [:]
         let now = Date().timeIntervalSince1970
         let stamp = try? String(contentsOfFile: "/private/var/run/local.yongza.CodexLidGuard/status",
                                 encoding: .utf8)
         let installed = FileManager.default.fileExists(atPath: "/Library/PrivilegedHelperTools/local.yongza.CodexLidGuard")
+        let closed = property("AppleClamshellState")
+        let tasks = tasks(state, now: now, closed: closed)
         var snapshot = PowerSnapshot(hook: kind, service: serviceState(stamp, installed: installed, now: now),
-            disabled: property("SleepDisabled"), lidClosed: property("AppleClamshellState"),
+            disabled: property("SleepDisabled"), lidClosed: closed,
             paused: state["paused"] as? Bool ?? false,
-            active: (state["active"] as? [String:Any])?.count ?? 0,
-            seconds: max(0, Int(ceil((state["until"] as? Double ?? 0) - now))))
+            active: tasks.active.count, seconds: max(0, remaining(tasks.until, now: now)))
         if installed && ["idle", "active", "expired", "arming"].contains(snapshot.service) {
             var request = stat()
             if lstat("/private/var/run/local.yongza.CodexLidGuard/request", &request) != 0 ||
@@ -257,11 +296,12 @@ struct PowerSnapshot: Equatable {
                 snapshot.service = "service-mismatch"
             }
         }
+        snapshot.stateReadable = loaded != nil
         snapshot.externalPowerConnected = property("ExternalConnected", service: "AppleSmartBattery")
-        if let active = state["active"] as? [String:Any] {
-            snapshot.workToken = token(active)
-            snapshot.activeProviders = providers(active)
-        }
+        snapshot.workToken = token(tasks.active)
+        snapshot.activeProviders = providers(tasks.active)
+        snapshot.nextExpiry = tasks.next
+        snapshot.checks = state["checks"] as? [String: String] ?? [:]
         if kind == .integrated {
             snapshot.graceMinutes = GracePeriod.stored(state["graceMinutes"])
             snapshot.manualSeconds = remaining(state["manualUntil"] as? Double ?? 0, now: now)
@@ -315,7 +355,7 @@ enum PowerResources {
         return true
     }
     enum Command: Equatable {
-        case setup, pause, resume, finish(String), legacyAC(Bool), syncLid
+        case setup, pause, resume, finish(String), legacyAC(Bool), syncLid, reconcile
         case manual(ManualMode), provider(WorkProvider, Bool), restoreManual
         case connect(WorkProvider), disconnect(WorkProvider), cleanup, grace(Int)
         var argument: String {
@@ -323,6 +363,8 @@ enum PowerResources {
             case .cleanup: return "cleanup"
             case .disconnect(let tool): return "disconnect-" + tool.rawValue
             case .setup: return "setup"
+            case .reconcile: return "reconcile"
+            case .manual(.extend): return "manual-extend"
             case .syncLid: return "sync-lid"
             case .pause: return "pause"
             case .resume: return "resume"
@@ -338,7 +380,7 @@ enum PowerResources {
             }
         }
     }
-    static func missingProviders() -> Set<WorkProvider> {
+    static func providerStatus() -> [String:String] {
         let child = Process()
         let output = Pipe()
         child.executableURL = interpreter
@@ -346,13 +388,13 @@ enum PowerResources {
         child.standardOutput = output
         child.standardInput = FileHandle.nullDevice
         child.standardError = FileHandle.nullDevice
-        let additional = Set(WorkProvider.allCases)
-        do { try child.run() } catch { return additional }
+        let errorStatus = Dictionary(uniqueKeysWithValues: WorkProvider.allCases.map { ($0.rawValue, "error") })
+        do { try child.run() } catch { return errorStatus }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         child.waitUntilExit()
         guard child.terminationStatus == 0,
-              let status = try? JSONDecoder().decode([String: String].self, from: data) else { return additional }
-        return additional.filter { status[$0.rawValue] != "ready" }
+              let status = try? JSONDecoder().decode([String: String].self, from: data) else { return errorStatus }
+        return status
     }
     static func run(_ command: Command) -> Bool {
         guard verify() else { return false }

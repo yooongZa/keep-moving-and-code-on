@@ -19,10 +19,12 @@ _READ_LID = object()
 GRACE = 20 * 60
 REFRESH = 60
 EVENTS = ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd')
+PROGRESS = ('PreToolUse', 'PostToolUse')
+WORKER_VERSION = 19
 # Each tool's first event starts or refreshes its current turn.
 PROVIDER_EVENTS = {
-    'codex': EVENTS,
-    'claude': ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd', 'Interrupt'),
+    'codex': EVENTS + PROGRESS,
+    'claude': ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd', 'Interrupt') + PROGRESS,
     'gemini': ('BeforeAgent', 'AfterAgent', 'SessionEnd'),
     'antigravity': ('PreInvocation', 'Stop'),
 }
@@ -33,7 +35,7 @@ HOSTS = {
     'antigravity': ('antigravity', 'antigravity helper (plugin)', 'language_server_macos_arm',
                     'language_server_macos_x64', 'agy'),
 }
-UNOWNED_TIMEOUT = 2 * 60 * 60
+INACTIVITY_LIMIT = 2 * 60 * 60
 
 
 def grace_seconds(state):
@@ -100,73 +102,122 @@ def action_name(event, provider):
     return event.get('hookEventName' if provider == 'antigravity' else 'hook_event_name')
 
 
-def record(active, now, provider, event, pid):
-    """Use one turn per tool and conversation. Keep old Codex keys compatible."""
+def processes(pids):
+    """Compare process start + executable, without reading command arguments."""
+    if not pids:
+        return {}
+    try:
+        result = subprocess.run(['/bin/ps', '-p', ','.join(map(str, pids)),
+                                 '-o', 'pid=,lstart=,comm='], text=True,
+                                env={'LC_ALL': 'C', 'TZ': 'UTC'}, capture_output=True, timeout=.4)
+        rows = (line.strip().split(None, 1) for line in result.stdout.splitlines())
+        return {int(pid): key(identity) for pid, identity in rows}
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return {}
+
+
+def renew(job, now):
+    job.update(lastActivity=now, expires=now + INACTIVITY_LIMIT)
+
+
+def record(active, now, provider, event, pid, checks, identities):
+    """A progress event must match an existing, unexpired turn."""
     action = action_name(event, provider)
     events = PROVIDER_EVENTS[provider]
     if provider == 'antigravity':
         session, turn = event.get('conversationId'), event.get('turnId')
     else:
         session, turn = event.get('session_id'), event.get('turn_id')
+        if provider == 'claude':
+            turn = event.get('prompt_id') or turn
     if action not in events or not isinstance(session, str) or not session:
         return
     if turn is not None and not isinstance(turn, str):
         return
     scope = '' if provider == 'codex' else provider + '\0'
     chat = key(scope + session)
+    current = active.get(chat)
+    matching = bool(turn and current and current.get('turn') == key(scope + turn))
+    if action in PROGRESS:
+        if matching and not current.get('sessionOnly') and not event.get('agent_id'):
+            renew(current, now)
+        return
+    if action == events[0]:
+        job = {'provider': provider, 'pid': pid, 'observedStart': True,
+               'turn': key(scope + turn) if turn else os.urandom(16).hex()}
+        if not turn:
+            job['sessionOnly'] = True
+        if pid in identities:
+            job['process'] = identities[pid]
+        renew(job, now)
+        active[chat] = job
+        if checks.get(provider) != 'verified':
+            checks[provider] = 'started'
+        return
+    if not current:
+        return
+    if not (matching or (action == 'SessionEnd' and not turn)
+            or current.get('sessionOnly') or (provider != 'codex' and not turn)):
+        return
     background = action == 'Stop' and (
         (provider == 'antigravity' and event.get('fullyIdle') is False) or
         (provider == 'claude' and isinstance(event.get('background_tasks'), list)
          and bool(event['background_tasks'])))
-    if background and chat in active:
-        # The agent loop ended, but commands are still running. A final Stop
-        # may never arrive, even when the host remains alive.
-        job = active[chat]
-        if not turn or job.get('sessionOnly') or job['turn'] == key(scope + turn):
-            job['expires'] = now + UNOWNED_TIMEOUT
-    elif action == events[0] or background:
-        job = {'provider': provider, 'pid': pid, 'turn': key(scope + (turn or ''))}
-        if provider != 'codex':
-            # Some hooks only identify the conversation. Still invalidate an
-            # open confirmation dialog on a new prompt in that conversation.
-            if not turn:
-                job['turn'] = os.urandom(16).hex()
-                job['sessionOnly'] = True
-            if not pid or background:
-                job['expires'] = now + UNOWNED_TIMEOUT
-        active[chat] = job
-    elif chat in active:
-        job = active[chat]
-        if (action == 'SessionEnd' or job['turn'] == key(scope + (turn or ''))
-                or (provider != 'codex' and (not turn or job.get('sessionOnly')))):
-            del active[chat]
+    if background:
+        renew(current, now)
+        return
+    del active[chat]
+    if (current.get('observedStart') and action in ('Stop', 'AfterAgent')
+            and (matching or (current.get('sessionOnly') and not turn))):
+        checks[provider] = 'verified'
 
 
 def update(state, now, event=None, pid=None, provider='codex', *, closed=_READ_LID):
-    """Return the next worker interval, independently of the actual sleep lease."""
+    """Return time to the next check. A timer tick never renews a task."""
     if closed is _READ_LID:
         closed = lid_closed()
     active = state.setdefault('active', {})
-    had_work = bool(active)
+    initial_count = len(active)
     disabled = state.get('disabledProviders', [])
+    pids = {job.get('pid') for job in active.values()} | {pid}
+    identities = processes({p for p in pids if type(p) is int and p > 1})
+    ended = []
     for chat, job in list(active.items()):
-        if (job.get('provider', 'codex') in disabled
-                or ('expires' in job and now >= job['expires'])
-                or (job.get('pid') and not live(job['pid']))):
-            del active[chat]
+        # Assign the migration deadline once, under events.lock. Old
+        # background jobs may already have a shorter deadline.
+        if 'expires' not in job:
+            renew(job, now)
+        job.setdefault('lastActivity', job['expires'] - INACTIVITY_LIMIT)
+        owner_pid = job.get('pid')
+        identity = identities.get(owner_pid)
+        if identity:
+            job.setdefault('process', identity)
+        if now >= job['expires']:
+            ended.append(job['expires'])
+        elif (job.get('provider', 'codex') in disabled or
+              (owner_pid and (not live(owner_pid) or
+                              (identity and identity != job['process'])))):
+            ended.append(now)
+        else:
+            continue
+        del active[chat]
     if event and provider not in disabled:
-        record(active, now, provider, event, pid)
+        record(active, now, provider, event, pid, state.setdefault('checks', {}), identities)
     if active or closed is not True:
-        # A desk job must not start grace. Reopening also cancels an existing wait.
         state['until'] = 0
-    elif had_work:
-        start_grace(state, now)
+    elif initial_count:
+        # A sleeping Mac can miss many ticks. Count from the actual deadline
+        # instead of starting the full delay again when it wakes.
+        start_grace(state, max(ended) if len(ended) == initial_count else now)
+        if state['until'] <= now:
+            state['until'] = 0
     manual = state.get('manualUntil', 0)
     if 0 < manual <= now:
         state['manualUntil'] = manual = 0
     # A timed manual request can expire while an open-lid job remains active.
     # Wake at the first deadline even when another item keeps the worker alive.
     timers = [t - now for t in (state.get('until', 0), manual) if t > now]
+    timers.extend(job['expires'] - now for job in active.values())
     if not timers and not active and manual != -1:
         return 0
     return min([REFRESH] + timers)
@@ -265,7 +316,7 @@ def schedule(state, remaining):
             pass
 
 
-def worker(watch_deadlines=False):
+def worker(watch_deadlines=False, ready_fd=None):
     with (ROOT / 'worker.lock').open('a+') as guard, ExitStack() as resources:
         try:
             fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -282,6 +333,9 @@ def worker(watch_deadlines=False):
                 queue.control([watch], 0, 0)
             except OSError:
                 queue = None
+        if ready_fd is not None:
+            os.write(ready_fd, b'1')
+            os.close(ready_fd)
         first_tick = True
         while True:
             with locked() as state:
@@ -299,9 +353,11 @@ def worker(watch_deadlines=False):
                 first_tick = False
                 if not delay:
                     state.pop('worker', None)
+                    state.pop('workerVersion', None)
                     fcntl.flock(guard, fcntl.LOCK_UN)
                     return
                 state['worker'] = os.getpid()
+                state['workerVersion'] = WORKER_VERSION
                 if not ok:
                     delay = min(delay, 10)
             delay = min(delay, max(0, now + delay - time.time()))
@@ -372,6 +428,10 @@ def control(command):
         elif action == 'manual':
             if value == 'unlimited':
                 state['manualUntil'] = -1
+            elif value == 'extend':
+                until = state.get('manualUntil', 0)
+                if until != -1:
+                    state['manualUntil'] = max(until, now + 3600)
             elif value == 'stop':
                 state['manualUntil'] = 0
             elif value.isascii() and value.isdecimal() and 1 <= int(value) <= 1440:
@@ -418,13 +478,15 @@ def finish_confirmed(snapshot, now):
 if __name__ == '__main__':
     os.umask(0o077)
     if sys.argv[1:] == ['worker']:
-        worker(watch_deadlines=True)
+        ready = os.environ.pop('KMC_ADOPT_FD', None)
+        worker(watch_deadlines=True, ready_fd=int(ready) if ready else None)
     elif len(sys.argv) == 2 and sys.argv[1].startswith('finish-'):
         finish_confirmed(sys.argv[1][7:], time.time())
     elif sys.argv[1:] == ['status']:
         result = {'service': service_status(), 'grace_seconds': GRACE}
         if (ROOT / 'state.json').exists():
             s = json.loads((ROOT / 'state.json').read_text())
+            update(s, time.time())
             result.update(grace_seconds=grace_seconds(s),
                           active_count=len(s.get('active', {})),
                           remaining_seconds=max(0, round(s.get('until', 0)-time.time())),

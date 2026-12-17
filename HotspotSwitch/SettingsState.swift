@@ -25,7 +25,7 @@ enum SettingsAction: Equatable {
     case manual(ManualMode), provider(WorkProvider, Bool), grace(Int)
     case launchAtLogin(Bool)
     case location, check, login, log, keepOnAC(Bool), editPhone(Bool), remember(WiFi), forget
-    case welcome(Set<WorkProvider>, Bool), skipSetup, remove, updateService, updateApp
+    case welcome(Set<WorkProvider>, Bool, Bool), skipSetup, remove, updateService, updateApp
 }
 
 // The system owns this preference. Re-read it before applying a click because
@@ -85,6 +85,27 @@ struct SettingsState: Equatable {
     var missingProviders: Set<WorkProvider> = []
     func detects(_ tool: WorkProvider) -> Bool {
         power.hook == .integrated && !missingProviders.contains(tool) && !power.disabledProviders.contains(tool)
+    }
+    var hookStatus: [String:String] = [:]
+    var upgrades: Set<WorkProvider> {
+        Set(WorkProvider.allCases.filter {
+            hookStatus[$0.rawValue] == "upgrade" && !power.disabledProviders.contains($0)
+        })
+    }
+    func detectionStatus(_ tool: WorkProvider) -> String {
+        switch hookStatus[tool.rawValue] {
+        case "upgrade": return L("연동 업데이트 필요", "Update hooks")
+        case "partial": return L("다시 연결 필요", "Reconnect")
+        case "disabled": return L("도구에서 꺼짐", "Disabled in tool")
+        case "conflict", "error": return L("사용자 설정 확인", "Check settings")
+        default: break
+        }
+        guard detects(tool) else { return L("미연결", "Not connected") }
+        switch power.checks[tool.rawValue] {
+        case "verified": return L("시작·종료 확인", "Start and end verified")
+        case "started": return L("시작 신호 확인", "Start received")
+        default: return L("설정 등록됨", "Registered")
+        }
     }
     var message: String?
     var note: Note = .ready

@@ -58,6 +58,16 @@ class WorkModes(unittest.TestCase):
     def state(self):
         return json.loads((self.root / 'state.json').read_text())
 
+    def test_extension_never_shortens_manual_or_changes_task_deadline(self):
+        guard.hook(event('UserPromptSubmit', 'task'))
+        deadline = next(iter(self.state()['active'].values()))['expires']
+        self.now = deadline - 600
+        for mode, expected in [('5', self.now + 3600), ('120', self.now + 7200), ('unlimited', -1)]:
+            guard.control('manual-' + mode)
+            guard.control('manual-extend')
+            self.assertEqual(self.state()['manualUntil'], expected)
+            self.assertEqual(next(iter(self.state()['active'].values()))['expires'], deadline)
+
     def test_open_or_unknown_lid_tracks_jobs_without_starting_grace(self):
         for self.closed in (False, None):
             self.signals.clear()
@@ -211,7 +221,7 @@ class WorkModes(unittest.TestCase):
         guard.hook(event('UserPromptSubmit'), 'claude')
         guard.hook(dict(event('Stop'), background_tasks=[{'id': 'test'}]), 'claude')
         job = next(iter(self.state()['active'].values()))
-        self.assertEqual(job['expires'], self.now + guard.UNOWNED_TIMEOUT)
+        self.assertEqual(job['expires'], self.now + guard.INACTIVITY_LIMIT)
         guard.hook(dict(event('Stop'), background_tasks=[], session_crons=['scheduled']), 'claude')
         self.assertFalse(self.state()['active'])
         self.assertEqual(self.state()['until'], self.now + guard.GRACE)
@@ -224,7 +234,7 @@ class WorkModes(unittest.TestCase):
         guard.hook(background, 'antigravity')
         state = self.state()
         self.assertEqual(state['until'], 0)
-        deadline = self.now + guard.UNOWNED_TIMEOUT
+        deadline = self.now + guard.INACTIVITY_LIMIT
         self.assertEqual(next(iter(state['active'].values()))['expires'], deadline)
         guard.update(state, deadline)
         self.assertEqual(state['until'], deadline + guard.GRACE)
@@ -238,11 +248,11 @@ class WorkModes(unittest.TestCase):
         with patch.object(guard, 'owner', side_effect=subprocess.TimeoutExpired('ps', 0.4)):
             guard.hook(event('BeforeAgent'), 'gemini')
         state = self.state()
-        self.assertEqual(guard.update(state, self.now + guard.UNOWNED_TIMEOUT - 1), 60)
+        self.assertEqual(guard.update(state, self.now + guard.INACTIVITY_LIMIT - 1), 1)
         self.assertEqual(len(state['active']), 1)
-        guard.update(state, self.now + guard.UNOWNED_TIMEOUT)
+        guard.update(state, self.now + guard.INACTIVITY_LIMIT)
         self.assertFalse(state['active'])
-        self.assertEqual(state['until'], self.now + guard.UNOWNED_TIMEOUT + guard.GRACE)
+        self.assertEqual(state['until'], self.now + guard.INACTIVITY_LIMIT + guard.GRACE)
 
     def test_exit_without_stop(self):
         guard.hook(event('UserPromptSubmit'), 'claude')

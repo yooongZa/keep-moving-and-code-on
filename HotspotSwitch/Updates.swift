@@ -5,8 +5,19 @@ import Sparkle
 
 extension PowerSnapshot {
     var canMaintain: Bool {
-        lidClosed == false && active == 0 && manualSeconds == 0 && seconds == 0 &&
+        stateReadable && lidClosed == false && active == 0 && manualSeconds == 0 && seconds == 0 &&
             disabled == false && !["active", "arming"].contains(service)
+    }
+}
+
+enum UpdatePolicy {
+    static func configured(_ info: [String: Any]) -> Bool {
+        guard let feed = info["SUFeedURL"] as? String, let url = URL(string: feed),
+              url.scheme == "https", url.host?.isEmpty == false, url.user == nil, url.password == nil,
+              let key = info["SUPublicEDKey"] as? String,
+              Data(base64Encoded: key)?.count == 32 else { return false }
+        return ["SURequireSignedFeed", "SUVerifyUpdateBeforeExtraction", "SURequireFeedBundleIdentifier",
+                "SUAllowsPackageUpdates"].allSatisfy { info[$0] as? Bool == true }
     }
 }
 
@@ -26,10 +37,7 @@ extension PowerSnapshot {
     }
     func start() {
         #if canImport(Sparkle)
-        guard let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
-              URL(string: feed)?.scheme == "https",
-              let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
-              Data(base64Encoded: key)?.count == 32 else { return }
+        guard UpdatePolicy.configured(Bundle.main.infoDictionary ?? [:]) else { return }
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         #endif
     }

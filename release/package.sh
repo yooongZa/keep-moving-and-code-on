@@ -51,66 +51,15 @@ cmp "$scripts/postinstall" "$repo/LidGuard/postinstall"
 mv "$scripts/postinstall" "$scripts/service"
 printf '%s\n' "$minimum" > "$scripts/minimum-system-version"
 ditto -c -k --norsrc --keepParent "$app" "$scripts/Application.zip"
-cat > "$scripts/postinstall" <<'INSTALL'
-#!/bin/sh
-set -eu
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-[ "$(id -u)" = 0 ] && [ "$3" = / ] || exit 1
-src=$(cd -P "$(dirname "$0")" && pwd -P)
-# Keep direct component installs subject to the same host checks as Installer.
-[ "$(uname -m)" = arm64 ] || exit 1
-minimum=$(cat "$src/minimum-system-version")
-current=$(sw_vers -productVersion)
-awk -v actual="$current" -v minimum="$minimum" 'BEGIN {
-    split(actual, a, "[.]"); split(minimum, m, "[.]")
-    for (i = 1; i <= 3; ++i) {
-        if (a[i] + 0 < m[i] + 0) exit 1
-        if (a[i] + 0 > m[i] + 0) exit 0
-    }
-}'
-name='KEEP MOVING AND CODE ON.app'
-app="/Applications/$name"
-[ -d /Applications ] && [ ! -L /Applications ] && [ ! -L "$app" ] || exit 1
-if pgrep -f '^/.*KEEP MOVING AND CODE ON\.app/Contents/MacOS/KEEP MOVING AND CODE ON( |$)' >/dev/null; then
-    echo 'Quit KEEP MOVING AND CODE ON before installation.' >&2
-    exit 1
+printf '%s\n' "$build" > "$scripts/expected-build"
+printf '%s\n' "${team:-preview}" > "$scripts/expected-team"
+clang -Wall -Wextra -Werror -mmacosx-version-min=14.0 -O2 "$repo/release/stage-app.c" -o "$scripts/stage-app"
+if [[ "$mode" = --release ]]; then
+    : "${HOTSPOT_SIGN_ID:?Developer ID Application required}"
+    codesign --force --options runtime --timestamp --sign "$HOTSPOT_SIGN_ID" "$scripts/stage-app"
+    codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "$scripts/stage-app"
 fi
-# Stage privately on the destination volume. Revalidate the app after extraction.
-stage=$(mktemp -d '/Applications/.MovingInstall.XXXXXXXX')
-moved=no
-placed=no
-finish() {
-    result=$?
-    trap - EXIT HUP INT TERM
-    if [ "$result" -ne 0 ]; then
-        if [ "$placed" = yes ]; then mv "$app" "$stage/rejected"; fi
-        if [ "$moved" = yes ]; then mv "$stage/prior" "$app"; fi
-    fi
-    rm -rf "$stage"
-    exit "$result"
-}
-trap finish EXIT
-trap 'exit 1' HUP INT TERM
-ditto -x -k "$src/Application.zip" "$stage"
-next="$stage/$name"
-codesign --verify --strict --deep "$next"
-[ "$(plutil -extract LSMinimumSystemVersion raw -o - "$next/Contents/Info.plist")" = "$minimum" ]
-[ -x "$next/Contents/Resources/Python/bin/python3" ]
-if [ -e "$app" ]; then
-    [ -d "$app" ] && [ "$(stat -f %u "$app")" = 0 ] || exit 1
-    # Restrict replacement to the same product and designated signing identity.
-    req=$(codesign -d -r- "$next" 2>&1 | sed -n 's/^designated => //p')
-    [ -n "$req" ] && codesign --verify --strict -R="$req" "$app" || exit 1
-    old=$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")
-    new=$(plutil -extract CFBundleVersion raw -o - "$next/Contents/Info.plist")
-    [ "$old" -le "$new" ] || exit 1
-    mv "$app" "$stage/prior"
-    moved=yes
-fi
-mv "$next" "$app"
-placed=yes
-/bin/sh "$src/service" "$@"
-INSTALL
+cp "$repo/release/install-app.sh" "$scripts/postinstall"
 chmod 755 "$scripts/postinstall"
 /bin/sh -n "$scripts/postinstall"
 pkgbuild --nopayload --scripts "$scripts" --identifier local.yongza.HotspotSwitch.distribution \
@@ -120,7 +69,9 @@ pkgutil --expand-full "$work/installer.pkg" "$work/check"
 grep -q 'hostArchitectures="arm64"' "$work/check/Distribution"
 grep -Fq "os-version min=\"$minimum\"" "$work/check/Distribution"
 payload=$(find "$work/check" -name Application.zip -print -quit)
-cmp "$scripts/Application.zip" "$payload"
+for file in Application.zip postinstall service stage-app expected-build expected-team minimum-system-version; do
+    cmp "$scripts/$file" "${payload%/*}/$file"
+done
 ditto -x -k "$payload" "$work/unpack"
 codesign --verify --deep --strict "$work/unpack/$name"
 if [[ "$mode" = --release ]]; then

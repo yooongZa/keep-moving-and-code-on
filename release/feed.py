@@ -77,6 +77,23 @@ def xml(info, url, length, signature):
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+def sign_feed(info, package, url, output, tool):
+    """Use the same package and feed checks with Keychain and isolated test keys."""
+    subprocess.run(["xcrun", "stapler", "validate", package], check=True)
+    subprocess.run(["spctl", "--assess", "--type", "install", package], check=True)
+    signature = subprocess.check_output(tool + ["-p", package], text=True).strip()
+    if len(base64.b64decode(signature, validate=True)) != 64:
+        raise ValueError("Unexpected signature length")
+    subprocess.run(tool + ["--verify", package, signature], check=True)
+    with tempfile.TemporaryDirectory(prefix="MovingAppcast-", dir=output.parent) as directory:
+        draft = Path(directory) / output.name
+        draft.write_bytes(xml(info, url, package.stat().st_size, signature))
+        subprocess.run(tool + [draft], check=True)
+        subprocess.run(tool + ["--verify", draft], check=True)
+        with output.open("xb") as stream:
+            stream.write(draft.read_bytes())
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app", type=Path)
@@ -101,17 +118,8 @@ def main():
     public = subprocess.check_output([args.tools / "generate_keys", "--account", args.account, "-p"], text=True)
     if public.strip() != info.get("SUPublicEDKey"):
         parser.error("Signing account and application do not match")
-    subprocess.run(["xcrun", "stapler", "validate", args.package], check=True)
-    subprocess.run(["spctl", "--assess", "--type", "install", args.package], check=True)
     tool = [args.tools / "sign_update", "--account", args.account]
-    signature = subprocess.check_output(tool + ["-p", args.package], text=True).strip()
-    if len(base64.b64decode(signature, validate=True)) != 64:
-        raise ValueError("Unexpected signature length")
-    subprocess.run(tool + ["--verify", args.package, signature], check=True)
-    with args.output.open("xb") as stream:
-        stream.write(xml(info, args.url, args.package.stat().st_size, signature))
-    subprocess.run(tool + [args.output], check=True)
-    subprocess.run(tool + ["--verify", args.output], check=True)
+    sign_feed(info, args.package, args.url, args.output, tool)
 
 
 if __name__ == "__main__":

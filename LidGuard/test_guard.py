@@ -26,6 +26,8 @@ class TestTimer(unittest.TestCase):
 
     def test_exact_boundary(self):
         self.assertEqual(self.at(1, 'UserPromptSubmit'), 60)
+        for t in range(6000, 80000, 6000):
+            self.at(t, 'PostToolUse')
         self.assertEqual(self.at(80000), 60)
         self.at(80001, 'Stop')
         self.assertEqual(self.state['until'], 81201)

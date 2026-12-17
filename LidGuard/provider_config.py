@@ -20,6 +20,7 @@ NAME = 'keep-moving-and-code-on'
 SCRIPT = Path(__file__).resolve().with_name('codex_awake.py')
 LEGACY = Path('.codex/hooks/codex_awake.py')
 BUILD_17_SHA = 'b3c7f47d9b86e96a049de17522b7df3ec4f9f77048ac5312f0f9996420011614'
+BUILD_18_SHA = '9e7ae24cb3bca1b4d2c115186842225373227d1c93116497ee37776f8d7eb699'
 # https://developers.openai.com/codex/hooks/
 # https://code.claude.com/docs/en/hooks
 # https://antigravity.google/docs/hooks/ (App, CLI and IDE share this file)
@@ -31,8 +32,8 @@ PATHS = {
     'gemini': Path('.gemini/settings.json'),
 }
 EVENTS = {
-    'codex': ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd'),
-    'claude': ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd'),
+    'codex': ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd', 'PreToolUse', 'PostToolUse'),
+    'claude': ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd', 'PreToolUse', 'PostToolUse'),
     'antigravity': ('PreInvocation', 'Stop'),
     'gemini': ('BeforeAgent', 'AfterAgent', 'SessionEnd'),
 }
@@ -104,7 +105,7 @@ def known_legacy_script(home):
     with directory(home, LEGACY.parent) as fd:
         content = read_file(fd, LEGACY.name)
         return content is not None and (
-            hashlib.sha256(content).hexdigest() == BUILD_17_SHA or content == SCRIPT.read_bytes())
+            hashlib.sha256(content).hexdigest() in (BUILD_17_SHA, BUILD_18_SHA) or content == SCRIPT.read_bytes())
 
 
 def edit(config, home, provider, action, version):
@@ -159,16 +160,22 @@ def edit(config, home, provider, action, version):
         return 'conflict', False
 
     missing = set(required) - present.keys()
+    old = [name for name, entry in present.items() if entry == legacy]
     if action == 'status':
+        if old or (missing and missing <= {'PreToolUse', 'PostToolUse'}):
+            return 'upgrade', False
         if not missing:
             return 'ready', False
         return ('partial' if present else 'missing'), False
     if action == 'install':
+        for event in old:
+            entries = section[event]
+            entries[entries.index(legacy)] = group
         for event in required:
             if event in missing:
                 section.setdefault(event, []).append(group)
         config[section_key] = section
-        return 'ready', bool(missing)
+        return 'ready', bool(missing or old)
 
     require(action == 'uninstall')
     for event, owned in present.items():

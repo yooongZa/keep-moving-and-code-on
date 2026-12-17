@@ -28,6 +28,8 @@ swiftc "${flags[@]}" "${sources[@]}" "${settings[@]}" SettingsTests.swift -o "$w
 resources="$app/Contents/Resources/Power"
 mkdir -p "$app/Contents/Resources"
 cp -R ko.lproj en.lproj "$app/Contents/Resources/"
+chmod 755 "$app/Contents/Resources/"{ko,en}.lproj
+chmod 644 "$app/Contents/Resources/"{ko,en}.lproj/InfoPlist.strings
 if [[ -z "${KMC_MANUAL_SHORTCUTS:-}" ]]; then
     /usr/bin/install -m 644 "Shortcuts/HotspotSwitch Wi-Fi.shortcut" "Shortcuts/HotspotSwitch On.shortcut" "$app/Contents/Resources/"
 fi
@@ -37,6 +39,7 @@ if [[ -s Assets/AppIcon.png ]]; then
 fi
 /bin/zsh ../LidGuard/build.sh --resources "$resources"
 unset KMC_TEST_LANGUAGE
+/bin/bash ../release/test-install.sh
 if [[ "${1:-}" == "--test" ]]; then
     swiftc "${flags[@]}" "${sources[@]}" "${remote[@]}" "${settings[@]}" -typecheck Monitor.swift App.swift
     exit 0

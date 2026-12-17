@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import signal
 import subprocess
@@ -222,6 +223,91 @@ def upgrade():
             raise
 
 
+def legacy_worker(pid):
+    """Only retire our own verified older process holding this account's lock."""
+    identity = bridge.processes({pid}).get(pid)
+    require(identity, 'Cannot identify previous worker')
+    cmd = subprocess.check_output(['/bin/ps', '-ww', '-p', str(pid), '-o', 'uid=,args='],
+                                  text=True, timeout=2).strip()
+    uid, args = cmd.split(None, 1)
+    require(int(uid) == os.getuid(), 'Worker owner changed')
+    if args.endswith(' -I ' + str(TARGET) + ' worker'):
+        require(provider_config.known_legacy_script(Path.home()), 'Modified legacy script')
+    else:
+        require(args.endswith(' -I ' + str(NEW) + ' worker'), 'Worker identity changed')
+    result = subprocess.run(['/usr/sbin/lsof', '-anP', '-p', str(pid), '-Fpf',
+                             str(bridge.ROOT/'worker.lock')], capture_output=True, timeout=2)
+    require(result.returncode == 0 and bridge.processes({pid}).get(pid) == identity,
+            'Worker lock owner changed')
+
+
+def start_checked():
+    """Wait for the bundled worker to hold worker.lock before releasing events.lock."""
+    read, write = os.pipe()
+    child = None
+    try:
+        child = subprocess.Popen([PY, '-B', '-I', str(NEW), 'worker'], cwd=str(bridge.ROOT),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True, pass_fds=(write,),
+            env={'HOME': str(Path.home()), 'PATH': '/usr/bin:/bin', 'KMC_ADOPT_FD': str(write)})
+    finally:
+        os.close(write)
+        if child is None:
+            os.close(read)
+    try:
+        if select.select([read], [], [], 3)[0] and os.read(read, 1) == b'1':
+            return child.pid
+        if child.poll() is None:
+            child.terminate()
+        child.wait(timeout=2)
+        raise RuntimeError('No replacement heartbeat')
+    finally:
+        os.close(read)
+
+
+def reconcile(state):
+    """Called under events.lock on launch, wake and confirmed hook upgrades."""
+    now = time.time()
+    closed = bridge.lid_closed()
+    delay = bridge.update(state, now, closed=closed)
+    pid = state.get('worker')
+    running = type(pid) is int and pid > 1 and bridge.live(pid)
+    if running and state.get('workerVersion') != bridge.WORKER_VERSION:
+        require(closed is False, 'Open the lid to transfer active tasks')
+        legacy_worker(pid)
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + 3
+        while bridge.live(pid):
+            require(time.monotonic() < deadline, 'Previous worker still running')
+            time.sleep(.05)
+        running = False
+    if not running:
+        state.pop('worker', None)
+        state.pop('workerVersion', None)
+        if delay:
+            try:
+                state['worker'] = start_checked()
+                state['workerVersion'] = bridge.WORKER_VERSION
+            except Exception:
+                # The transaction will roll back settings and leave state.json
+                # untouched. Resume supervision from that saved state.
+                bridge.ensure_worker()
+                raise
+    return delay, closed
+
+
+def resume_tracking():
+    with bridge.locked(read_only=True) as state:
+        if not (state.get('active') or state.get('worker') or state.get('manualUntil')
+                or state.get('until')):
+            return
+        delay, closed = reconcile(state)
+        bridge.save_state(state)
+        bridge.schedule(state, delay)
+        bridge.signal_lease(state, delay, closed)
+        bridge.save_state(state)
+
+
 def change_tools(action):
     """Serialize hook edits with the worker and with in-flight tool callbacks."""
     cleanup = action == 'cleanup'
@@ -233,14 +319,22 @@ def change_tools(action):
         if cleanup:
             # A task may have started since the menu's confirmation dialog.
             now = time.time()
+            require(state.get('until', 0) <= now, 'Finish tasks and timers before removing')
+            bridge.update(state, now)
             manual = state.get('manualUntil', 0)
             require(not state.get('active') and manual != -1 and manual <= now
                     and state.get('until', 0) <= now, 'Finish tasks and timers before removing')
         disabled = set(state.get('disabledProviders', []))
         for tool in tools:
+            upgrade = install and provider_config.configure(Path.home(), tool, 'status') == 'upgrade'
             result = provider_config.configure(Path.home(), tool, 'install' if install else 'uninstall',
                                                edits=edits)
             require(result == ('ready' if install else 'missing'), 'Check tool settings: ' + tool)
+            if not install or upgrade:
+                state.get('checks', {}).pop(tool, None)
+                for job in state.get('active', {}).values():
+                    if job.get('provider', 'codex') == tool:
+                        job.pop('observedStart', None)
             if install:
                 disabled.discard(tool)
             else:
@@ -249,6 +343,9 @@ def change_tools(action):
         if cleanup:
             # Ignore late events from tools that cached their hook definitions.
             state.update(active={}, until=0, manualUntil=0, paused=False)
+        elif upgrade:
+            reconcile(state)
+            sync = True
         elif not install:
             # Keep other tools and any explicit manual deadline. A deliberate
             # disconnect isn't an end-of-turn event that starts a new grace timer.
@@ -294,6 +391,8 @@ def run(action):
                 bridge.send(False)
             raise
         print('Power integration ready. Existing app retained until verification.')
+    elif action == 'reconcile':
+        resume_tracking()
     elif action == 'cleanup' or action.startswith(('connect-', 'disconnect-')):
         change_tools(action)
     elif (action.startswith(('finish-', 'manual-', 'enable-', 'disable-', 'grace-'))

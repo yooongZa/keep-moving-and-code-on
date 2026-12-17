@@ -78,6 +78,18 @@ enum SettingsTests {
         check(icon.accessibilityDescription == "KEEP MOVING AND CODE ON")
         check(state.canConfigure && state.canStart)
         check(WorkProvider.allCases.allSatisfy(state.detects))
+        var signals = state
+        signals.hookStatus = ["codex": "ready", "claude": "upgrade", "gemini": "conflict", "antigravity": "disabled"]
+        check(signals.upgrades == [.claude])
+        check(signals.detectionStatus(.codex) == "설정 등록됨")
+        signals.power.checks["codex"] = "started"
+        check(signals.detectionStatus(.codex) == "시작 신호 확인")
+        signals.power.checks["codex"] = "verified"
+        check(signals.detectionStatus(.codex) == "시작·종료 확인")
+        check(signals.detectionStatus(.gemini) == "사용자 설정 확인")
+        check(signals.detectionStatus(.antigravity) == "도구에서 꺼짐")
+        signals.power.disabledProviders = [.claude]
+        check(signals.upgrades.isEmpty)
         preview.missingProviders = [.claude]
         preview.power.disabledProviders = [.antigravity]
         check(!preview.detects(.claude) && !preview.detects(.antigravity))
@@ -277,7 +289,12 @@ enum SettingsTests {
             win.close()
         }
         capture(WelcomeView(model: model, selected: [.codex, .claude]), "welcome")
-        capture(SettingsContent(model: model), "work", size: NSSize(width: 468, height: 422))
+        model.upgrading = true
+        capture(WelcomeView(model: model, selected: [.codex, .claude]), "upgrade")
+        model.upgrading = false
+        s.power.checks = ["claude": "verified", "codex": "started"]
+        model.refresh()
+        capture(SettingsContent(model: model), "work", size: NSSize(width: 468, height: 494))
         model.page = .hotspot
         s.hotspot = nil
         s.editingPhone = true
