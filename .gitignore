@@ -1,0 +1,46 @@
+# local machine state and backups
+.DS_Store
+.backups/
+*.log
+state.json
+trip.json
+*.lock
+*.tmp
+*.swp
+*.bak
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.pem
+*.p12
+*.p8
+*.pfx
+*.cer
+*.key
+*.mobileprovision
+*.provisionprofile
+*.keychain-db
+
+# Official build inputs and internal notes
+/HotspotSwitch/Assets/AppIcon.png
+/HotspotSwitch/Assets/MakeIcon.swift
+*.shortcut
+/docs/internal/
+
+# build products
+.build/
+DerivedData/
+build/
+*.dSYM/
+*.app/
+*.pkg
+*.zip
+*.tgz
+*.dmg
+*.o
+*.xcuserstate
+xcuserdata/
+LidGuard/helper.sha256
+LidGuard/installer.sha256

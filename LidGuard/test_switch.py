@@ -1,0 +1,320 @@
+"""Temporary hooks and a temporary FIFO. No change to the live hook or pmset."""
+import json
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import codex_awake as guard
+import provider_config as providers
+import switch_bridge as switch
+
+
+class Transition(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.home = base / 'test user'
+        self.home.mkdir()
+        user = patch.object(Path, 'home', return_value=self.home)
+        user.start()
+        self.addCleanup(user.stop)
+        self.root, self.service = base/'sessions', base/'service'
+        self.root.mkdir()
+        self.service.mkdir()
+        self.pipe = self.service/'request'
+        os.mkfifo(self.pipe)
+        self.fd = os.open(self.pipe, os.O_RDONLY | os.O_NONBLOCK)
+        self.pipe.chmod(0o200)
+        self.addCleanup(os.close, self.fd)
+        self.old, self.new, self.target = base/'old.py', base/'new.py', base/'hook.py'
+        self.old.write_text('raise SystemExit("Do not run the original hook during tests")\n')
+        self.target.write_bytes(self.old.read_bytes())
+        # Redirect both paths in the child process before dispatching the command.
+        child = switch.NEW.read_text().replace("if __name__ == '__main__':",
+            "ROOT=Path(%r)\nSERVICE=Path(%r)\nlid_closed=lambda: False\n"
+            "ensure_worker=lambda: None\nif __name__ == '__main__':" %
+            (str(self.root), str(self.service)))
+        self.new.write_text(child)
+        self.state = self.root/'state.json'
+        self.initial = {'active':{'chat-a':{'pid':os.getpid(),'turn':'a'},
+                                 'chat-b':{'pid':os.getpid(),'turn':'b'}},'until':0}
+        self.state.write_text(json.dumps(self.initial))
+        lid = patch.object(guard, 'lid_closed', return_value=False)
+        self.lid = lid.start()
+        self.addCleanup(lid.stop)
+        for module, name, val in [(guard,'ROOT',self.root), (guard,'SERVICE',self.service),
+                                  (switch,'OLD',self.old),(switch,'NEW',self.new),(switch,'TARGET',self.target)]:
+            p = patch.object(module, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+        self.workers = []
+        self.addCleanup(self.cleanup)
+
+    def cleanup(self):
+        for p in self.workers:
+            if p.poll() is None:
+                p.terminate()
+            p.wait(timeout=2)
+
+    def test_legacy_ac_does_not_override_work_or_grace(self):
+        with patch.object(subprocess, 'run') as run:
+            for state in [self.initial, dict(active={},until=time.time()+1), dict(paused=True)]:
+                self.state.write_text(json.dumps(state))
+                switch.legacy_ac(True)
+                switch.legacy_ac(False)
+                self.assertEqual(json.loads(self.state.read_text()), state)
+            run.assert_not_called()
+
+    def test_legacy_ac_idle_signal_has_no_job_or_timer(self):
+        idle = dict(active={},until=0)
+        self.state.write_text(json.dumps(idle))
+        with patch.object(Path, 'is_dir', return_value=True), patch.object(subprocess, 'run') as run:
+            switch.legacy_ac(True)
+            switch.legacy_ac(False)
+            self.assertEqual([call.args[0][-1] for call in run.call_args_list], [
+                'amphetamine://signal?name=Codex&state=on', 'amphetamine://signal?name=Codex&state=off'])
+            self.assertEqual(json.loads(self.state.read_text()), idle)
+            self.target.write_bytes(self.new.read_bytes())
+            switch.legacy_ac(True)
+            self.assertEqual(run.call_count, 2)
+
+    def test_legacy_ac_waits_for_final_off(self):
+        idle = dict(active={},until=0,worker=os.getpid())
+        self.state.write_text(json.dumps(idle))
+        with patch.object(Path, 'is_dir', return_value=True), patch.object(subprocess, 'run') as run:
+            with self.assertRaisesRegex(RuntimeError, 'Waiting for the worker'):
+                switch.legacy_ac(True)
+            run.assert_not_called()
+
+    def test_active_handoff(self):
+        popen = subprocess.Popen
+        def start(*args, **kwargs):
+            child = popen(*args, **kwargs)
+            self.workers.append(child)
+            return child
+        def verify_child(pid):
+            if not pid:
+                return False
+            self.assertTrue(any(p.pid==pid and p.poll() is None for p in self.workers))
+            return True
+        for mode in ['auto', 'timed', 'grace']:
+            if mode != 'auto':
+                self.cleanup()
+                self.initial.update(active={}, until=time.time()+637,
+                                    manualUntil=time.time()+111 if mode == 'timed' else 0)
+                self.target.write_bytes(self.old.read_bytes())
+                self.state.write_text(json.dumps(self.initial))
+            with patch.object(switch,'check_worker',side_effect=verify_child), \
+                 patch.object(switch,'wait_state'), patch.object(subprocess,'Popen', side_effect=start):
+                switch.swap(self.old,self.new)
+            current = json.loads(self.state.read_text())
+            self.assertEqual(current['active'], self.initial['active'])
+            self.assertEqual(current['until'], 0)
+            self.assertEqual(current['backend'], 'CodexLidGuard')
+            self.assertEqual(current['last_signal'], 'on' if mode == 'timed' else 'off')
+            self.assertEqual(bool(current.get('worker')), mode != 'grace')
+            self.assertEqual(os.read(self.fd,32),{'auto':b'00','timed':b'11','grace':b'0'}[mode])
+            self.assertEqual(self.target.stat().st_mode & 0o777,0o600)
+
+    def test_no_handoff_if_lid_closed_during_upgrade(self):
+        for closed in (True, None):
+            self.lid.return_value = closed
+            with self.assertRaisesRegex(RuntimeError, 'Open lid'):
+                switch.swap(self.old,self.new)
+            self.assertEqual(self.target.read_bytes(),self.old.read_bytes())
+            self.assertEqual(json.loads(self.state.read_text()),self.initial)
+
+    def test_no_switch_without_service(self):
+        self.pipe.unlink()
+        with self.assertRaisesRegex(RuntimeError,'Cannot reach service'):
+            switch.swap(self.old,self.new)
+        self.assertEqual(self.target.read_bytes(),self.old.read_bytes())
+        self.assertEqual(json.loads(self.state.read_text()),self.initial)
+
+    def test_worker_start_failure_restores_old_file(self):
+        with patch.object(switch, 'wait_state'), patch.object(switch, 'start_worker', side_effect=OSError):
+            with self.assertRaises(OSError):
+                switch.swap(self.old, self.new)
+        self.assertEqual(self.target.read_bytes(), self.old.read_bytes())
+        self.assertEqual(json.loads(self.state.read_text()), self.initial)
+
+    def test_idle_setup_will_not_start_a_worker(self):
+        self.state.write_text(json.dumps(dict(active={}, until=0)))
+        with patch.object(subprocess, 'Popen') as popen:
+            self.assertFalse(switch.swap(self.old, self.new))
+            popen.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), self.new.read_bytes())
+
+    def test_setup_does_not_swap_when_restore_fails(self):
+        with patch.object(switch, 'check_hook'), patch.object(switch, 'check_service'), \
+             patch.object(switch, 'preflight', side_effect=RuntimeError('restore failed')):
+            with self.assertRaisesRegex(RuntimeError, 'restore failed'):
+                switch.run('setup')
+        self.assertEqual(self.target.read_bytes(), self.old.read_bytes())
+
+    def test_standalone_without_codex_or_amphetamine(self):
+        self.target.unlink()
+        self.old.unlink()
+        self.state.unlink()
+        with patch.object(switch, 'check_service'), patch.object(os, 'getuid', return_value=832), \
+             patch.object(os, 'geteuid', return_value=832):
+            switch.run('manual-1')
+            timed = json.loads(self.state.read_text())
+            self.assertTrue(time.time() < timed['manualUntil'] <= time.time()+60)
+            self.assertEqual(timed['last_signal'], 'on')
+            switch.run('manual-stop')
+            switch.run('manual-unlimited')
+            self.assertEqual(json.loads(self.state.read_text())['manualUntil'], -1)
+            switch.run('pause')
+            self.assertTrue(json.loads(self.state.read_text())['paused'])
+        self.assertFalse((self.home/'.codex').exists())
+        self.assertEqual(os.read(self.fd, 64), b'1010')
+
+    def test_failed_manual_start_is_not_saved(self):
+        self.pipe.unlink()
+        with patch.object(guard, 'ensure_worker'), self.assertRaisesRegex(RuntimeError, 'unavailable'):
+            guard.control('manual-60')
+        self.assertEqual(json.loads(self.state.read_text()), self.initial)
+
+    def test_upgrade_guards_and_exact_previous_version(self):
+        with self.assertRaisesRegex(RuntimeError, 'Unknown previous'):
+            switch.upgrade()
+        digest = hashlib.sha256(self.old.read_bytes()).hexdigest()
+        data = dict(owner='1', battery='90', thermalStop='0', lid='1', externalPower='1')
+        self.state.write_text(json.dumps(dict(active={}, until=0)))
+        with patch.object(switch, 'PREVIOUS_SHA', digest), patch.object(switch, 'check_service'), \
+             patch.object(switch, 'machine', return_value=data):
+            with self.assertRaisesRegex(RuntimeError, 'Open lid'):
+                switch.upgrade()
+            self.assertEqual(self.target.read_bytes(), self.old.read_bytes())
+            data['lid'] = '0'
+            switch.upgrade()
+            switch.upgrade()
+        self.assertEqual(self.target.read_bytes(), self.new.read_bytes())
+
+    def test_setting_commands_only_run_bundled_hook(self):
+        with patch.object(switch, 'check_hook', side_effect=AssertionError), patch.object(switch, 'check_service'), \
+             patch.object(subprocess, 'run') as run:
+            self.target.write_text('user customization')
+            for action in ('manual-60', 'manual-unlimited', 'manual-stop', 'restore-manual',
+                           'disable-claude', 'enable-codex', 'grace-0', 'grace-37', 'grace-1440', 'sync-lid'):
+                switch.run(action)
+                run.assert_called_with([sys.executable, '-IB', str(self.new), action], check=True, timeout=8)
+            self.assertEqual(self.target.read_text(), 'user customization')
+
+    def test_connect_only_enables_ready_tool(self):
+        self.initial.update(disabledProviders=['claude', 'gemini'], manualUntil=-1)
+        self.state.write_text(json.dumps(self.initial))
+        path = self.home/providers.PATHS['claude']
+        path.parent.mkdir()
+        path.write_text('invalid configuration')
+        with self.assertRaisesRegex(RuntimeError, 'Check tool'):
+            switch.run('connect-claude')
+        self.assertEqual(json.loads(self.state.read_text()), self.initial)
+        path.write_text('{"other": true}')
+        switch.run('connect-claude')
+        self.assertEqual(json.loads(self.state.read_text()), dict(self.initial, disabledProviders=['gemini']))
+        self.assertFalse((self.home/'.codex').exists())
+        self.assertFalse((self.home/'.gemini').exists())
+        self.assertEqual(providers.configure(self.home, 'claude', 'status'), 'ready')
+        switch.run('disconnect-claude')
+        self.assertEqual(json.loads(path.read_text()), {'other': True})
+        self.assertEqual(json.loads(self.state.read_text()), self.initial)
+
+    def test_disconnect_stops_only_selected_tool_and_ignores_late_hooks(self):
+        self.initial['active']['chat-a']['provider'] = 'gemini'
+        self.initial.update(manualUntil=-1)
+        self.state.write_text(json.dumps(self.initial))
+        switch.run('connect-gemini')
+        with patch.object(guard, 'ensure_worker'), patch.object(guard, 'owner', return_value=None):
+            switch.run('disconnect-gemini')
+            guard.hook({'session_id': 'late', 'hook_event_name': 'BeforeAgent'}, 'gemini')
+        current = json.loads(self.state.read_text())
+        self.assertEqual(list(current['active']), ['chat-b'])
+        self.assertEqual(current['manualUntil'], -1)
+        self.assertEqual(current['last_signal'], 'on')
+
+    def test_config_write_rolled_back_if_state_save_fails(self):
+        path = self.home/providers.PATHS['gemini']
+        with patch.object(guard, 'save_state', side_effect=OSError):
+            with self.assertRaises(OSError):
+                switch.run('connect-gemini')
+            self.assertFalse(path.exists())
+            path.write_text('{"key":1}')
+            with self.assertRaises(OSError):
+                switch.run('connect-gemini')
+            self.assertEqual(path.read_text(), '{"key":1}')
+            self.assertEqual(json.loads(self.state.read_text()), self.initial)
+
+    def test_rollback_does_not_undo_other_user_edits(self):
+        path = self.home/providers.PATHS['claude']
+        def user_edit(state):
+            path.write_text('{"user":true}')
+            raise OSError
+        with patch.object(guard, 'save_state', side_effect=user_edit), self.assertRaisesRegex(RuntimeError, 'rollback'):
+            switch.run('connect-claude')
+        self.assertEqual(path.read_text(), '{"user":true}')
+        self.assertEqual(json.loads(self.state.read_text()), self.initial)
+
+    def test_cleanup_rechecks_activity_under_lock_before_any_hook_edit(self):
+        switch.run('connect-codex')
+        path = self.home / providers.PATHS['codex']
+        before = path.read_bytes()
+        for busy in [self.initial, dict(manualUntil=-1), dict(manualUntil=time.time()+8),
+                     dict(until=time.time()+9)]:
+            self.state.write_text(json.dumps(busy))
+            with patch.object(providers, 'configure') as configure, self.assertRaisesRegex(RuntimeError, 'Finish'):
+                switch.run('cleanup')
+            configure.assert_not_called()
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(json.loads(self.state.read_text()), busy)
+
+    def test_cleanup_rolls_back_conflict_then_removes_expired_timers_and_own_hooks_only(self):
+        self.initial.update(active={}, until=time.time()-1, manualUntil=time.time()-1, graceMinutes=43)
+        self.state.write_text(json.dumps(self.initial))
+        for provider in providers.PATHS:
+            switch.run('connect-' + provider)
+        before = {p: (self.home/path).read_bytes() for p, path in providers.PATHS.items()}
+        state = self.state.read_bytes()
+        gemini = self.home/providers.PATHS['gemini']
+        gemini.write_bytes(before['gemini'].replace(b'5000', b'1200'))
+        with self.assertRaisesRegex(RuntimeError, 'gemini'):
+            switch.run('cleanup')
+        self.assertEqual(self.state.read_bytes(), state)
+        for p in ('codex', 'claude', 'antigravity'):
+            self.assertEqual((self.home/providers.PATHS[p]).read_bytes(), before[p])
+        gemini.write_bytes(before['gemini'])
+        switch.run('cleanup')
+        state = json.loads(self.state.read_text())
+        self.assertEqual((state['manualUntil'], state['until'], state['active']), (0, 0, {}))
+        self.assertEqual(state['graceMinutes'], 43)
+        self.assertEqual(state['disabledProviders'], sorted(providers.PATHS))
+        self.assertEqual(os.read(self.fd, 64), b'0')
+        for path in providers.PATHS.values():
+            self.assertEqual(json.loads((self.home/path).read_text()), {})
+
+    def test_local_change_preserved(self):
+        self.target.write_text('another change')
+        with self.assertRaisesRegex(RuntimeError,'overwrite'):
+            switch.swap(self.old,self.new)
+        self.assertEqual(self.target.read_text(),'another change')
+
+    def test_no_takeover_of_other_worker(self):
+        self.initial['worker'] = os.getpid()
+        self.state.write_text(json.dumps(self.initial))
+        with patch.object(subprocess, 'check_output', return_value="different worker"), \
+             patch.object(os,'kill',return_value=None) as kill:
+            with self.assertRaisesRegex(RuntimeError,'identity'):
+                switch.swap(self.old,self.new)
+            kill.assert_called_once_with(os.getpid(), 0)
+        self.assertEqual(self.target.read_bytes(),self.old.read_bytes())
+
+if __name__ == '__main__':
+    unittest.main()

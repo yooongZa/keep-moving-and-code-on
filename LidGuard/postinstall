@@ -1,0 +1,141 @@
+#!/bin/sh
+# A script-only package lets us verify the prior installation before touching
+# either system file. Never execute an installed binary during migration.
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 022
+[ "$(/usr/bin/id -u)" = 0 ] && [ "${3:-}" = / ] || exit 1
+src=$(cd -P "$(dirname "$0")" && pwd -P)
+label=local.yongza.CodexLidGuard
+bin=/Library/PrivilegedHelperTools/$label
+job=/Library/LaunchDaemons/$label.plist
+run=/private/var/run/$label
+seal=$bin.sha256
+mode=$(cat "$src/action")
+case "$mode" in install|remove) ;; *) exit 1 ;; esac
+
+fail() { echo "LidGuard: $*" >&2; exit 1; }
+exists() { [ -e "$1" ] || [ -L "$1" ]; }
+trusted() {
+    [ ! -L "$1" ] && [ "$(stat -f %u "$1")" = 0 ] &&
+        [ $((0$(stat -f %Lp "$1") & 022)) -eq 0 ]
+}
+regular() { [ -f "$1" ] && trusted "$1" && [ "$(stat -f %l "$1")" = 1 ]; }
+loaded() { launchctl print "system/$label" >/dev/null 2>&1; }
+ready() {
+    loaded && [ -p "$run/request" ] && regular "$run/status" &&
+        [ "$(stat -f %u "$run/request")" = "$(stat -f %u /dev/console)" ] &&
+        [ "$(($(date +%s) - $(stat -f %m "$run/status")))" -lt 25 ] &&
+        grep -Eq '^(idle|expired|active|preexisting) ' "$run/status"
+}
+digest() {
+    line=$(shasum -a 256 "$1") || return 1
+    printf '%s\n' "${line%% *}"
+}
+
+codesign --verify --strict "$src/$label"
+plutil -lint -s "$src/$label.plist"
+hash=$(digest "$src/$label")
+[ "$hash" = "$(cat "$src/helper.sha256")" ] || fail 'Invalid package'
+for dir in "${bin%/*}" "${job%/*}" "$run"; do
+    if exists "$dir"; then
+        [ -d "$dir" ] && trusted "$dir" || fail "Unsafe directory: $dir"
+    fi
+done
+old=no
+if exists "$bin" || exists "$job" || exists "$seal"; then
+    regular "$bin" && regular "$job" && cmp -s "$job" "$src/$label.plist" ||
+        fail 'Unrecognized helper or launch configuration'
+    previous=$(digest "$bin")
+    if exists "$seal"; then
+        regular "$seal" && [ "$previous" = "$(cat "$seal")" ] || fail 'Modified service'
+    else
+        [ "$previous" = "$(cat "$src/legacy-helper.sha256")" ] || fail 'Unknown installation'
+    fi
+    old=yes
+elif loaded || exists "$bin.owned" || exists "$run"; then
+    fail 'Unrecognized existing service'
+elif [ "$mode" = remove ]; then
+    exit 0
+fi
+
+if [ "$old" = yes ] && [ "$mode" = install ] && [ "$previous" = "$hash" ] && ready; then
+    exit 0
+fi
+snapshot=$("$src/$label" --check)
+case " $snapshot " in *" lid=0 "*) ;; *) fail 'Open the lid before changing the power service' ;; esac
+if exists "$bin.owned"; then
+    regular "$bin.owned" && [ "$(cat "$bin.owned")" = restore ] || fail 'Unknown power setting owner'
+    if [ "$mode" = install ] && loaded; then fail 'Stop power protection before updating'; fi
+fi
+if exists "$run/request"; then
+    [ -p "$run/request" ] && [ ! -L "$run/request" ] || fail 'Unexpected request file'
+fi
+for path in "$run/status" "$run/status.new" "$run/lock"; do
+    if exists "$path"; then regular "$path" || fail "Unexpected file: $path"; fi
+done
+
+mkdir -p "${bin%/*}" "${job%/*}"
+backup=$(mktemp -d "${bin%/*}/.$label.XXXXXXXX")
+wasRunning=no
+if loaded; then wasRunning=yes; fi
+changed=no
+recover() {
+    result=$?
+    trap - EXIT HUP INT TERM
+    if [ "$result" -ne 0 ] && [ "$changed" = yes ]; then
+        echo 'LidGuard: restoring previous installation' >&2
+        if loaded; then launchctl bootout "system/$label"; fi
+        if [ "$old" = yes ]; then
+            mv -f "$backup/bin" "$bin"
+            mv -f "$backup/job" "$job"
+        else
+            rm -f "$bin" "$job" "$run/status" "$run/status.new" "$run/request" "$run/lock"
+            if [ -d "$run" ]; then rmdir "$run"; fi
+        fi
+        if [ -f "$backup/seal" ]; then mv -f "$backup/seal" "$seal"; else rm -f "$seal"; fi
+        if [ "$wasRunning" = yes ]; then launchctl bootstrap system "$job"; fi
+    fi
+    rm -f "$backup/bin" "$backup/job" "$backup/seal" "$backup/new" "$backup/plist" "$backup/hash"
+    rmdir "$backup"
+    exit "$result"
+}
+trap recover EXIT
+trap 'exit 1' HUP INT TERM
+if [ "$old" = yes ]; then
+    cp -p "$bin" "$backup/bin"
+    cp -p "$job" "$backup/job"
+    if exists "$seal"; then cp -p "$seal" "$backup/seal"; fi
+fi
+if [ "$mode" = install ]; then
+    install -m 755 "$src/$label" "$backup/new"
+    install -m 644 "$src/$label.plist" "$backup/plist"
+    install -m 644 "$src/helper.sha256" "$backup/hash"
+fi
+if [ "$wasRunning" = yes ]; then launchctl bootout "system/$label"; fi
+changed=yes
+# Wait for the daemon to release its lock. Only a valid .owned record permits
+# the helper to restore SleepDisabled. A pre-existing setting is left alone.
+tries=0
+until "$src/$label" --restore; do
+    tries=$((tries+1))
+    [ "$tries" -lt 15 ] || fail 'Cannot restore sleep settings'
+    sleep 1
+done
+rm -f "$run/status" "$run/status.new" "$run/request"
+if [ "$mode" = remove ]; then
+    rm -f "$run/lock" "$bin" "$seal" "$job"
+    if [ -d "$run" ]; then rmdir "$run"; fi
+    # Only the original payload-based package recorded a file receipt.
+    if pkgutil --pkg-info "$label" >/dev/null 2>&1; then pkgutil --forget "$label"; fi
+    exit 0
+fi
+mv -f "$backup/new" "$bin"
+mv -f "$backup/plist" "$job"
+mv -f "$backup/hash" "$seal"
+launchctl bootstrap system "$job"
+for n in 1 2 3 4 5 6 7 8; do
+    if ready; then exit 0; fi
+    sleep 1
+done
+fail 'Check System Settings > Login Items for CodexLidGuard'

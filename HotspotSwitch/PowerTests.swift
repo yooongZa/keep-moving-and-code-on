@@ -1,0 +1,174 @@
+import Foundation
+
+@main
+struct PowerTests {
+    static func main() {
+        func state(_ hook: HookKind = .integrated, _ service: String = "idle",
+                   disabled: Bool? = false, closed: Bool? = false, paused: Bool = false,
+                   active: Int = 0, seconds: Int = 0) -> PowerSnapshot {
+            PowerSnapshot(hook: hook, service: service, disabled: disabled, lidClosed: closed,
+                          paused: paused, active: active, seconds: seconds)
+        }
+        var count = 0
+        func test(_ result: Bool) { precondition(result); count += 1 }
+        test(state(.original, "missing").action == "잠자기 방지 설정…")
+        test(state(.original).readyForTest)
+        test(!state(.original, closed: true).readyForTest)
+        test(!state(.original, closed: nil).readyForTest)
+        test(!state(.original, disabled: true).readyForTest)
+        test(!state(.original, "missing").readyForTest)
+        test(state(.changed).action == nil)
+        test(state(.integrated, "active", disabled: true).status.contains("방지 중"))
+        test(!state(.integrated, "active", disabled: false).status.contains("방지 중"))
+        test(state(.integrated, "thermal").status.contains("발열"))
+        test(state(.integrated, "low-battery").status.contains("20%"))
+        test(state(.integrated, paused: true).action?.contains("다시 시작") == true)
+        test(state(.integrated, active: 3).graceSummary == nil)
+        test(state(.integrated, seconds: 1199).graceSummary == "작업 후 대기 20분 남음")
+        test(state(.integrated, seconds: 1).graceSummary == "작업 후 대기 1분 남음")
+        test(state().graceMinutes == 20)
+        test(GracePeriod.presets.contains(GracePeriod.defaultMinutes))
+        test(GracePeriod.presets.allSatisfy { GracePeriod.range.contains($0) })
+        test(GracePeriod.title(0) == "대기 없음")
+        test(GracePeriod.title(37) == "37분")
+        for value in [0, 1, 17, 20, 1440] {
+            test(GracePeriod.parse(" \(value) ") == value)
+            test(GracePeriod.stored(NSNumber(value: value)) == value)
+            test(PowerResources.Command.grace(value).argument == "grace-\(value)")
+        }
+        for text in ["", "-1", "1441", "1.5", "0분", "abc", "9999999999999999999999"] {
+            test(GracePeriod.parse(text) == nil)
+        }
+        for raw: Any? in [nil, true, false, -1, 1441, 1.5, "10"] {
+            test(GracePeriod.stored(raw) == GracePeriod.defaultMinutes)
+        }
+        test(state().graceSummary == nil)
+        test(state(active: 1, seconds: 60).graceSummary == nil)
+        test(state(paused: true, seconds: 60).graceSummary == nil)
+        test(state(.changed, seconds: 60).graceSummary == nil)
+        test(state(.original, active: 1).working)
+        test(state(.integrated, seconds: 1).working)
+        test(!state(.integrated, paused: true, active: 1).working)
+        test(!state(.changed, active: 1).working)
+        test(!state().working)
+        test(WorkProvider.allCases.map(\.name) == ["Codex", "Claude Code", "Antigravity", "Gemini CLI"])
+        test(state().disabledProviders.isEmpty)
+        test(ManualMode.duration(" 1 ") == .timed(1))
+        test(ManualMode.duration("1440") == .timed(1440))
+        for input in ["", "-1", "0", "1441", "1.5", "10분"] { test(ManualMode.duration(input) == nil) }
+        test(PowerResources.Command.manual(.timed(17)).argument == "manual-17")
+        test(PowerResources.Command.manual(.unlimited).argument == "manual-unlimited")
+        test(PowerResources.Command.manual(.stop).argument == "manual-stop")
+        test(PowerResources.Command.restoreManual.argument == "restore-manual")
+        test(PowerResources.Command.provider(.claude, true).argument == "enable-claude")
+        test(PowerResources.Command.provider(.gemini, false).argument == "disable-gemini")
+        test(PowerSnapshot.remaining(100, now: 99.9) == 1)
+        test(PowerSnapshot.remaining(100, now: 100) == 0)
+        test(PowerSnapshot.remaining(-1, now: 100) == -1)
+        var manual = state(.integrated, "active", disabled: true)
+        manual.manualSeconds = -1
+        test(manual.working && manual.protectedWork && manual.manualSummary == "제한 없음")
+        manual.manualSeconds = 61
+        test(manual.working && manual.manualSummary == "2분 남음")
+        var pausedManual = state(paused: true)
+        pausedManual.manualSeconds = -1
+        test(!pausedManual.working && !pausedManual.protectedWork)
+        let plugged = ACPlan(powered: true, lid: true, capacity: 100, safe: true, owner: true, paused: false)
+        test(plugged.request(closing: false) == .closed)
+        test(plugged.request(closing: true) == .closed)
+        test(!state(closed: true).working)
+        test(!state(.original, "missing", closed: true).acPaused)
+        test(!state(.integrated, "idle", closed: true).acPaused)
+        test(state(.integrated, "manual-override", closed: true).acPaused)
+        test(state(.integrated, "thermal").acPaused)
+        test(state(.integrated, "low-battery").acPaused)
+        test(state(.integrated, paused: true).acPaused)
+        test(state(.changed).acPaused)
+        test(!state(.integrated, "active", disabled: true, closed: true).protectedWork)
+        test(state(.integrated, "active", disabled: true, closed: true, seconds: 1).protectedWork)
+        test(state(.original, "missing", closed: true, active: 1).protectedWork)
+        var sample = plugged
+        sample.lid = false
+        test(sample.request(closing: false) == .none)
+        test(sample.request(closing: true) == .closing)
+        sample.capacity = 20
+        test(sample.eligible)
+        test(ACPlan.approaching(previous: 86, angle: 36))
+        test(ACPlan.approaching(previous: 38, angle: 33))
+        test(!ACPlan.approaching(previous: 70, angle: 58))
+        test(!ACPlan.approaching(previous: -1, angle: 29))
+        test(!ACPlan.approaching(previous: 40, angle: 40))
+        test(!ACPlan.approaching(previous: 40, angle: 39))
+        test(!ACPlan.approaching(previous: 35, angle: 40))
+        test(!ACPlan.approaching(previous: 10, angle: -1))
+        test(ACPlan.approaching(previous: 60, angle: 0))
+        test(PowerSnapshot.providers(["old":["turn":"123"],
+             "m":["provider":"claude"], "s":["provider":"claude"],
+             "invalid":["provider":"other"]]) == [.codex, .claude])
+        test(PowerResources.Command.syncLid.argument == "sync-lid")
+        let job = state(active: 1)
+        test(PowerSnapshot.ownsRequest(mode: S_IFIFO | 0o200, owner: 734, user: 734))
+        test(!PowerSnapshot.ownsRequest(mode: S_IFIFO | 0o200, owner: 735, user: 734))
+        test(!PowerSnapshot.ownsRequest(mode: S_IFREG | 0o200, owner: 734, user: 734))
+        test(!PowerSnapshot.ownsRequest(mode: S_IFIFO | 0o222, owner: 734, user: 734))
+        test(state(.integrated, "wrong-owner").needsRepair && state(.integrated, "wrong-owner").acPaused)
+        test(state(.integrated, "stale").needsRepair && state(.integrated, "stopped").needsRepair)
+        var workOnly = sample
+        workOnly.keepOnAC = false
+        test(!workOnly.eligible && !workOnly.watchAngle(state()))
+        test(workOnly.watchAngle(job) && workOnly.preCloseWork(job, closing: true))
+        workOnly.lid = true
+        test(workOnly.request(closing: true) == .none)
+        test(state().canMaintain && !job.canMaintain && !state(closed: true).canMaintain)
+        test(!state(seconds: 20).canMaintain && !manual.canMaintain)
+        var moving = LidTransition()
+        var battery = sample
+        test(battery.watchAngle(job))
+        test(moving.next(battery, work: job, closing: false) == .sync)
+        test(moving.next(battery, work: job, closing: false) == .idle)
+        battery.powered = false
+        test(battery.watchAngle(job))
+        test(!battery.watchAngle(state()))
+        test(!battery.watchAngle(state(seconds: 900)))
+        test(!battery.watchAngle(state(paused: true, active: 1)))
+        test(!battery.preCloseWork(state(seconds: 900), closing: true))
+        test(!battery.preCloseWork(state(.changed, active: 1), closing: true))
+        test(!battery.preCloseWork(manual, closing: true))
+        test(!battery.preCloseWork(job, closing: false))
+        test(moving.next(battery, work: job, closing: true) == .arm)
+        test(moving.next(battery, work: job, closing: true) == .idle)
+        test(moving.next(battery, work: job, closing: false) == .sync) // aborted close
+        test(moving.next(battery, work: job, closing: true) == .arm)
+        battery.lid = true
+        test(moving.next(battery, work: job, closing: false) == .sync)
+        test(moving.next(battery, work: job, closing: false) == .idle)
+        battery.lid = false
+        test(moving.next(battery, work: job, closing: false) == .sync)
+        test(moving.next(battery, work: job, closing: false) == .idle)
+        battery.capacity = 19
+        test(!battery.watchAngle(job))
+        battery.capacity = 90
+        battery.safe = false
+        test(!battery.preCloseWork(job, closing: true))
+        battery.safe = true
+        battery.owner = false
+        test(!battery.preCloseWork(job, closing: true))
+        let blockers: [(inout ACPlan) -> Void] = [
+            { $0.powered = nil }, { $0.powered = false }, { $0.lid = nil },
+            { $0.owner = false }, { $0.safe = false }, { $0.paused = true },
+            { $0.capacity = nil }, { $0.capacity = 19 }, { $0.capacity = 101 }
+        ]
+        for block in blockers {
+            var blocked = plugged
+            block(&blocked)
+            test(blocked.request(closing: false) == .none)
+            test(blocked.request(closing: true) == .none)
+        }
+        test(PowerSnapshot.token(["2":["turn":"one"], "3":["turn":"three"], "20":["turn":"two"]]) == "f06c4d15eb9ff6fa0867ac388b92d441")
+        test(PowerSnapshot.token([:]) == nil && PowerSnapshot.token(["bad":1]) == nil)
+        test(PowerSnapshot.serviceState("active 20\n", installed: true, now: 30) == "active")
+        test(PowerSnapshot.serviceState("active 20\n", installed: true, now: 60) == "stale")
+        test(PowerSnapshot.serviceState("active 20\n", installed: false, now: 22) == "missing")
+        print("\(count) integrated menu state checks passed")
+    }
+}

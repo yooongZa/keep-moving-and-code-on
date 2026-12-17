@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>KEEP MOVING AND CODE ON</string>
+  <key>CFBundleName</key><string>KEEP MOVING AND CODE ON</string>
+  <key>CFBundleExecutable</key><string>KEEP MOVING AND CODE ON</string>
+  <key>CFBundleIdentifier</key><string>local.yongza.HotspotSwitch</string>
+  <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>3.0</string>
+  <key>CFBundleVersion</key><string>18</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>LSMultipleInstancesProhibited</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>QR 코드를 표시하는 동안 같은 Wi-Fi의 iPhone에 핫스팟 단축어와 설정 안내를 전송합니다.</string>
+  <key>NSLocationUsageDescription</key><string>핫스팟 전환과 자동 복귀를 위해 연결된 Wi-Fi 이름을 읽습니다. 위치 좌표는 수집하지 않습니다.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>원래 Wi-Fi 이름을 읽어 충전기 연결 시 또는 30분 뒤에 복귀합니다. 위치 좌표는 수집하지 않습니다.</string>
+</dict>
+</plist>

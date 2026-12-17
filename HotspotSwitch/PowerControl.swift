@@ -1,0 +1,369 @@
+import Foundation
+import IOKit
+import CryptoKit
+
+enum HookKind: String { case original, integrated, changed }
+
+enum WorkProvider: String, CaseIterable {
+    case codex, claude, antigravity, gemini
+    var name: String {
+        switch self {
+        case .codex: return "Codex"
+        case .claude: return "Claude Code"
+        case .antigravity: return "Antigravity"
+        case .gemini: return "Gemini CLI"
+        }
+    }
+}
+
+enum ManualMode: Equatable {
+    case timed(Int), unlimited, stop
+
+    static func duration(_ text: String) -> ManualMode? {
+        guard let minutes = Int(text.trimmingCharacters(in: .whitespaces)),
+              (1...1440).contains(minutes) else { return nil }
+        return .timed(minutes)
+    }
+}
+
+enum ACRequest: UInt8 {
+    case none = 97     // a
+    case closing = 67  // C, short pre-close request
+    case closed = 65   // A, independently checked by the service
+}
+
+struct ACPlan {
+    var powered: Bool?
+    var lid: Bool?
+    var capacity: Int?
+    var safe: Bool
+    var owner: Bool
+    var paused: Bool
+
+    var keepOnAC = true
+    var eligible: Bool {
+        keepOnAC && powered == true && safeToHold
+    }
+    private var safeToHold: Bool {
+        owner && !paused && safe && (20...100).contains(capacity ?? -1)
+    }
+    // Keep sampling across unplug. An open lid, a countdown alone or a stale
+    // heartbeat never starts a new work lease.
+    func watchAngle(_ work: PowerSnapshot) -> Bool {
+        safeToHold && lid == false && (eligible || work.hasAutoWork) &&
+            !(work.manualSeconds != 0 && work.protectedWork)
+    }
+    func preCloseWork(_ work: PowerSnapshot, closing: Bool) -> Bool {
+        safeToHold && lid == false && closing && work.hasAutoWork && work.manualSeconds == 0
+    }
+    func request(closing: Bool) -> ACRequest {
+        guard eligible, let lid else { return .none }
+        if lid { return .closed }
+        return closing ? .closing : .none
+    }
+    static func approaching(previous: Int, angle: Int) -> Bool {
+        (0...50).contains(angle) && previous > angle && previous <= 180 &&
+            (previous > 50 || previous - angle >= 3)
+    }
+}
+
+// The helper already accepts a short-lived work lease (1/0) independently
+// from AC (A/C/a). Only the angle fast path needs to bypass the Python worker.
+struct LidTransition {
+    enum Step { case idle, arm, sync }
+    private var lastClosed: Bool?
+    private(set) var arming = false
+    mutating func armFailed() { arming = false }
+    mutating func next(_ sample: ACPlan, work: PowerSnapshot, closing: Bool) -> Step {
+        let previous = lastClosed
+        if let lid = sample.lid { lastClosed = lid }
+        if sample.preCloseWork(work, closing: closing) {
+            if arming { return .idle }
+            arming = true
+            return .arm
+        }
+        if arming {
+            arming = false
+            return .sync
+        }
+        if let lid = sample.lid, previous != lid {
+            // Recheck under events.lock, including a partially completed
+            // close, a wake or a relaunch with pending work or grace.
+            if previous != nil || work.working || work.service == "active" { return .sync }
+        }
+        return .idle
+    }
+}
+
+enum GracePeriod {
+    static let defaultMinutes = 20
+    static let range = 0...1440
+    static let presets = [0, 5, 10, 15, 20, 30, 45, 60, 120]
+
+    static func parse(_ input: String) -> Int? {
+        let text = input.trimmingCharacters(in: .whitespaces)
+        guard text.utf8.allSatisfy({ (48...57).contains($0) }),
+              let minutes = Int(text), range.contains(minutes) else { return nil }
+        return minutes
+    }
+    static func stored(_ raw: Any?) -> Int {
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let value = parse(number.stringValue) else { return defaultMinutes }
+        return value
+    }
+    static func title(_ minutes: Int) -> String {
+        minutes == 0 ? L("대기 없음", "No delay") : L("\(minutes)분", "\(minutes) min")
+    }
+}
+
+struct PowerSnapshot: Equatable {
+    let hook: HookKind
+    var service: String
+    let disabled: Bool?
+    let lidClosed: Bool?
+    let paused: Bool
+    let active: Int
+    let seconds: Int
+    var workToken: String? = nil
+    var manualSeconds = 0
+    var graceMinutes = GracePeriod.defaultMinutes
+    var disabledProviders: Set<WorkProvider> = []
+    var activeProviders: Set<WorkProvider> = []
+    var externalPowerConnected: Bool? = nil
+    var hasAutoWork: Bool { hook == .integrated && !acPaused && active > 0 }
+    static func providers(_ active: [String:Any]) -> Set<WorkProvider> {
+        Set(active.values.compactMap {
+            guard let job = $0 as? [String:Any] else { return nil }
+            return WorkProvider(rawValue: job["provider"] as? String ?? "codex")
+        })
+    }
+    var working: Bool { hook != .changed && !paused && (active > 0 || seconds > 0 || manualSeconds != 0) }
+    static func remaining(_ until: TimeInterval, now: TimeInterval) -> Int {
+        if until == -1 { return -1 }
+        guard until.isFinite, until > now else { return 0 }
+        return Int(min(ceil(until - now), 86400))
+    }
+    var manualSummary: String? {
+        if manualSeconds == -1 { return L("제한 없음", "Until stopped") }
+        guard manualSeconds > 0 else { return nil }
+        let minutes = (manualSeconds + 59) / 60
+        return L("\(minutes)분 남음", "\(minutes) min left")
+    }
+    var needsRepair: Bool {
+        ["stale", "stopped", "wrong-owner", "service-mismatch"].contains(service)
+    }
+    var acPaused: Bool {
+        paused || hook == .changed || needsRepair || ["thermal", "low-battery", "battery-unknown", "no-console-owner",
+             "manual-override", "external-change", "stopping", "stopped"].contains(service)
+    }
+    var protectedWork: Bool {
+        working && (hook == .original || (service == "active" && disabled == true))
+    }
+    static func token(_ active: [String:Any]) -> String? {
+        var rows = [String]()
+        for id in active.keys.sorted() {
+            guard let job = active[id] as? [String:Any], let turn = job["turn"] as? String else { return nil }
+            rows.append(id + ":" + turn)
+        }
+        guard !rows.isEmpty else { return nil }
+        let bytes = Data(rows.joined(separator: "\n").utf8)
+        return String(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined().prefix(32))
+    }
+
+    var status: String {
+        if hook == .changed { return L("작업 감지 설정을 확인해 주세요.", "Check your task detection settings.") }
+        if hook == .original {
+            if service == "missing" { return L("Amphetamine 연동 중 · 전원 관리 설정 필요", "Using Amphetamine · Set up the power service") }
+            if service == "stale" { return L("전원 관리 서비스 응답 대기 중", "Waiting for the power service") }
+            if service == "active" && disabled == true && lidClosed == true {
+                return L("Codex는 Amphetamine 연동 중 · 덮개를 열면 전환 가능", "Codex uses Amphetamine. Open the lid to switch.")
+            }
+            return L("Amphetamine 연동 중 · 전원 관리 전환 대기", "Using Amphetamine · Ready to switch")
+        }
+        if paused { return L("잠자기 방지 일시 정지", "Keep Awake paused") }
+        switch service {
+        case "thermal": return L("발열로 잠자기 방지 중단", "Keep Awake stopped due to high temperature")
+        case "low-battery": return L("배터리 20% 미만으로 잠자기 방지 중단", "Keep Awake stopped below 20% battery")
+        case "wrong-owner": return L("로그인한 계정으로 전원 서비스를 사용할 수 없습니다.", "The power service isn’t ready for this account.")
+        case "service-mismatch": return L("전원 서비스 업데이트가 필요합니다.", "Update the power service.")
+        case "no-console-owner": return L("사용자 로그인 대기 중", "Waiting for login")
+        case "preexisting": return L("다른 설정에서 잠자기를 막고 있습니다.", "Another setting is keeping this Mac awake.")
+        case "active" where disabled == true: return L("덮개를 닫아도 잠자기 방지 중", "Keeping this Mac awake with the lid closed")
+        case "battery-unknown": return L("배터리 상태를 확인할 수 없어 보호 중단", "Keep Awake stopped because battery status is unavailable.")
+        case "idle" where lidClosed == false && manualSeconds == 0:
+            return active > 0 ? L("이동 준비 완료 · macOS 잠자기 설정 사용", "Ready to go · Using macOS sleep settings") : L("다음 작업 대기 중", "Waiting for the next task")
+        case "idle" where !working: return L("다음 작업 대기 중", "Waiting for the next task")
+        case "idle", "arming": return L("작업 신호 확인 중", "Checking for active tasks")
+        case "missing", "stale", "stopped": return L("전원 관리 서비스 확인 필요", "Check the power service")
+        case "expired": return L("작업 신호가 만료돼 잠자기 방지 해제", "Keep Awake stopped because the task signal expired.")
+        case "manual-override": return L("직접 변경한 전원 설정 유지 중", "Keeping your power settings")
+        default: return L("잠자기 방지 상태 확인 필요", "Check Keep Awake status")
+        }
+    }
+    var graceSummary: String? {
+        guard active == 0, seconds > 0, working, manualSeconds == 0 else { return nil }
+        return L("작업 후 대기 \((seconds + 59) / 60)분 남음", "After task · \((seconds + 59) / 60) min left")
+    }
+    var action: String? {
+        if hook == .changed { return nil }
+        if service == "missing" { return L("잠자기 방지 설정…", "Set Up Keep Awake…") }
+        if hook == .original { return L("전원 관리 확인 및 전환…", "Review and Switch Power Service…") }
+        return paused ? L("잠자기 방지 다시 시작", "Resume Keep Awake") : L("잠자기 방지 일시 정지…", "Pause Keep Awake…")
+    }
+    var readyForTest: Bool {
+        hook == .original && lidClosed == false && disabled == false &&
+        ["idle","expired"].contains(service)
+    }
+
+    static func property(_ key: String, service: String = "IOPMrootDomain") -> Bool? {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(service))
+        guard root != 0 else { return nil }
+        defer { IOObjectRelease(root) }
+        return IORegistryEntryCreateCFProperty(root, key as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Bool
+    }
+    static func serviceState(_ raw: String?, installed: Bool, now: TimeInterval) -> String {
+        guard installed else { return "missing" }
+        let fields = (raw ?? "").split(whereSeparator: { $0.isWhitespace })
+        guard fields.count == 2, let stamp = Double(fields[1]), now - stamp < 25,
+              now - stamp > -1 else { return "stale" }
+        return String(fields[0])
+    }
+    static func ownsRequest(mode: mode_t, owner: uid_t, user: uid_t) -> Bool {
+        (mode & S_IFMT) == S_IFIFO && (mode & 0o777) == 0o200 && user != 0 && user == owner
+    }
+    static func read() -> PowerSnapshot {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        // The bundled engine also runs on accounts with no CLI or hooks.
+        let kind: HookKind = FileManager.default.isReadableFile(atPath: PowerResources.file("codex_awake.py").path) ? .integrated : .changed
+        let file = home.appendingPathComponent("Library/Application Support/Codex-Amphetamine/state.json")
+        let data = (try? Data(contentsOf: file)) ?? Data()
+        let state = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] ?? [:]
+        let now = Date().timeIntervalSince1970
+        let stamp = try? String(contentsOfFile: "/private/var/run/local.yongza.CodexLidGuard/status",
+                                encoding: .utf8)
+        let installed = FileManager.default.fileExists(atPath: "/Library/PrivilegedHelperTools/local.yongza.CodexLidGuard")
+        var snapshot = PowerSnapshot(hook: kind, service: serviceState(stamp, installed: installed, now: now),
+            disabled: property("SleepDisabled"), lidClosed: property("AppleClamshellState"),
+            paused: state["paused"] as? Bool ?? false,
+            active: (state["active"] as? [String:Any])?.count ?? 0,
+            seconds: max(0, Int(ceil((state["until"] as? Double ?? 0) - now))))
+        if installed && ["idle", "active", "expired", "arming"].contains(snapshot.service) {
+            var request = stat()
+            if lstat("/private/var/run/local.yongza.CodexLidGuard/request", &request) != 0 ||
+                !ownsRequest(mode: request.st_mode, owner: request.st_uid, user: getuid()) {
+                snapshot.service = "wrong-owner"
+            } else if !PowerResources.installedHelperMatches() {
+                snapshot.service = "service-mismatch"
+            }
+        }
+        snapshot.externalPowerConnected = property("ExternalConnected", service: "AppleSmartBattery")
+        if let active = state["active"] as? [String:Any] {
+            snapshot.workToken = token(active)
+            snapshot.activeProviders = providers(active)
+        }
+        if kind == .integrated {
+            snapshot.graceMinutes = GracePeriod.stored(state["graceMinutes"])
+            snapshot.manualSeconds = remaining(state["manualUntil"] as? Double ?? 0, now: now)
+            snapshot.disabledProviders = Set((state["disabledProviders"] as? [String] ?? [])
+                .compactMap(WorkProvider.init(rawValue:)))
+        }
+        return snapshot
+    }
+}
+
+enum PowerResources {
+    static func file(_ name: String) -> URL {
+        Bundle.main.resourceURL!.appendingPathComponent("Power", isDirectory: true)
+            .appendingPathComponent(name).standardizedFileURL
+    }
+    static let package = "HotspotSwitch-Power.pkg"
+    static let uninstaller = "HotspotSwitch-Power-Uninstall.pkg"
+    static let interpreter: URL = {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/Python/bin/python3")
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : URL(fileURLWithPath: "/usr/bin/python3")
+    }()
+    static func installedHelperMatches(allowLegacy: Bool = true) -> Bool {
+        let name = "local.yongza.CodexLidGuard"
+        let path = "/Library/PrivilegedHelperTools/" + name
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              attributes[.ownerAccountID] as? Int == 0,
+              let mode = attributes[.posixPermissions] as? Int, mode & 0o022 == 0,
+              let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let hash = try? String(contentsOf: file("helper.sha256"), encoding: .utf8),
+              let job = try? Data(contentsOf: URL(fileURLWithPath: "/Library/LaunchDaemons/" + name + ".plist")),
+              job == (try? Data(contentsOf: file(name + ".plist"))) else { return false }
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        if digest == hash.trimmingCharacters(in: .whitespacesAndNewlines) { return true }
+        guard allowLegacy, let old = try? String(contentsOf: file("legacy-helper.sha256"), encoding: .utf8) else { return false }
+        return old.split(whereSeparator: { $0.isWhitespace }).contains(Substring(digest))
+    }
+    static func verify() -> Bool {
+        if Bundle.main.object(forInfoDictionaryKey: "KMBundledPython") as? Bool == true,
+           !interpreter.path.hasPrefix(Bundle.main.bundlePath + "/Contents/Resources/Python/") { return false }
+        for fileName in ["legacy-helper.sha256", "switch_bridge.py", "provider_config.py", "codex_awake.py",
+                         "helper.sha256", "local.yongza.CodexLidGuard.plist"] {
+            guard let data = try? Data(contentsOf: file(fileName)), !data.isEmpty else { return false }
+        }
+        for (pkg, stamp) in [(package, "installer.sha256"), (uninstaller, "uninstaller.sha256")] {
+            guard let bytes = try? Data(contentsOf: file(pkg)),
+                  let hash = try? String(contentsOf: file(stamp), encoding: .utf8),
+                  SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() ==
+                    hash.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        }
+        return true
+    }
+    enum Command: Equatable {
+        case setup, pause, resume, finish(String), legacyAC(Bool), syncLid
+        case manual(ManualMode), provider(WorkProvider, Bool), restoreManual
+        case connect(WorkProvider), disconnect(WorkProvider), cleanup, grace(Int)
+        var argument: String {
+            switch self {
+            case .cleanup: return "cleanup"
+            case .disconnect(let tool): return "disconnect-" + tool.rawValue
+            case .setup: return "setup"
+            case .syncLid: return "sync-lid"
+            case .pause: return "pause"
+            case .resume: return "resume"
+            case .finish(let token): return "finish-" + token
+            case .grace(let minutes): return "grace-\(minutes)"
+            case .manual(.stop): return "manual-stop"
+            case .restoreManual: return "restore-manual"
+            case .manual(.unlimited): return "manual-unlimited"
+            case .manual(.timed(let minutes)): return "manual-\(minutes)"
+            case .provider(let tool, let on): return (on ? "enable-" : "disable-") + tool.rawValue
+            case .connect(let tool): return "connect-" + tool.rawValue
+            case .legacyAC(let enabled): return enabled ? "ac-on" : "ac-off"
+            }
+        }
+    }
+    static func missingProviders() -> Set<WorkProvider> {
+        let child = Process()
+        let output = Pipe()
+        child.executableURL = interpreter
+        child.arguments = ["-IB", file("provider_config.py").path, "status"]
+        child.standardOutput = output
+        child.standardInput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        let additional = Set(WorkProvider.allCases)
+        do { try child.run() } catch { return additional }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        child.waitUntilExit()
+        guard child.terminationStatus == 0,
+              let status = try? JSONDecoder().decode([String: String].self, from: data) else { return additional }
+        return additional.filter { status[$0.rawValue] != "ready" }
+    }
+    static func run(_ command: Command) -> Bool {
+        guard verify() else { return false }
+        let child = Process()
+        child.executableURL = interpreter
+        child.arguments = ["-IB", file("switch_bridge.py").path, command.argument]
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        do { try child.run() } catch { return false }
+        child.waitUntilExit()
+        return child.terminationReason == .exit && child.terminationStatus == 0
+    }
+}

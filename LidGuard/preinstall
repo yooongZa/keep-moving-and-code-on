@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+# PackageKit performs the authorization. Never operate on a different volume.
+[ "$(/usr/bin/id -u)" = 0 ] && [ "${3:-}" = / ] || exit 1
