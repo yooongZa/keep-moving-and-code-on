@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="CONTRIBUTING.md">參與開發</a> · <a href="SECURITY.md">安全性</a>
+  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/zh-hant/">LIMOD 安裝與使用指南</a> · <a href="CONTRIBUTING.md">參與開發</a> · <a href="SECURITY.md">安全性</a>
 </p>
 
 這款免費的 macOS 選單列 App 可讓 MacBook 在闔上螢幕後繼續執行本機任務。你可以手動設定計時器，或連接 Codex、Claude Code、Antigravity 和 Gemini CLI。若有需要，也能讓 Mac 在你出門時自動切換到 iPhone 的個人熱點。

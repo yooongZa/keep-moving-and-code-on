@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="CONTRIBUTING.md">Contributing</a> · <a href="SECURITY.md">Security</a>
+  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/en/">LIMOD setup and usage guide</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.

@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="CONTRIBUTING.md">開発に参加する</a> · <a href="SECURITY.md">セキュリティ</a>
+  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/ja/">LIMOD 公式ガイド（インストールと使い方）</a> · <a href="CONTRIBUTING.md">開発に参加する</a> · <a href="SECURITY.md">セキュリティ</a>
 </p>
 
 MacBookのふたを閉じても、Mac上で実行中のタスクを継続できる無料のメニューバーアプリです。タイマーを設定するか、Codex、Claude Code、Antigravity、Gemini CLIと連携して使います。外出時にiPhoneのインターネット共有に自動で切り替えることもできます。

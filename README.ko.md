@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="CONTRIBUTING.md">기여 방법</a> · <a href="SECURITY.md">보안 신고</a>
+  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/">LIMOD 설치 및 사용 가이드</a> · <a href="CONTRIBUTING.md">기여 방법</a> · <a href="SECURITY.md">보안 신고</a>
 </p>
 
 MacBook을 닫고 이동할 때 작업을 이어 가도록 돕는 무료 메뉴 막대 앱입니다. 시간을 직접 정하거나 Codex, Claude Code, Antigravity, Gemini CLI에서 작업을 감지할 수 있습니다. 이동할 때 iPhone 핫스팟으로 연결하는 기능은 선택 사항입니다.
