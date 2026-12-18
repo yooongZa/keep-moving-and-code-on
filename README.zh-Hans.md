@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="CONTRIBUTING.md">参与贡献</a> · <a href="SECURITY.md">安全说明</a>
+  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/zh-hans/">LIMOD 安装与使用指南</a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="SECURITY.md">安全说明</a>
 </p>
 
 这款免费的 macOS 菜单栏 App 可以让 MacBook 在合盖后继续运行本地任务。你可以设置计时器，也可以连接 Codex、Claude Code、Antigravity 或 Gemini CLI。外出时，还可以让 Mac 自动切换到 iPhone 热点。
