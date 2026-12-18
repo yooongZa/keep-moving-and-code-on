@@ -16,7 +16,7 @@
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
-- **Automatic hotspot switching** — With auto-join enabled during a task or timer, the app tries to connect as soon as it detects the lid closing on battery power. If you unplug with the lid open, it waits about 0.7 seconds before trying. Connection time depends on your iPhone and wireless conditions. The app selects your saved iPhone hotspot from the macOS Wi-Fi menu and checks that the connection holds. If it drops, the app lets macOS reconnect first. It tries to rejoin the hotspot only if your Mac is still disconnected, leaving any other Wi-Fi connection in place.
+- **Automatic hotspot switching** — When you take your iPhone and MacBook with you, both typically leave Wi-Fi range around the same time. With a Shortcuts automation set up on your iPhone, losing Wi-Fi triggers Personal Hotspot. With Auto-join on the move enabled, the Mac app tries to connect to that hotspot.
 - **Apple notarization** — The [3.1 build 25 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
 Version 3.1 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.1.md)
@@ -59,7 +59,7 @@ During the last ten minutes, choose **Stay awake for one hour** from the menu. F
 2. Open **Settings → Hotspot**, allow Location access to read the network name and confirm the displayed name belongs to your iPhone. Select **Use this hotspot**.
 3. Return to your regular Wi-Fi and enable **Auto-join on the move** if desired. The app remembers the network name and security type for this Mac account. macOS handles the password.
 
-With automatic switching enabled, the app tries to join your iPhone hotspot when you unplug the charger or close the lid on battery power. By default, it only does this during a detected task or a manual timer. Make sure your iPhone hotspot is available. Switching networks can briefly interrupt sessions. The hotspot uses cellular data.
+By default, auto-join runs only during a detected task or manual timer. When active, the app tries to connect as soon as it detects the lid closing on battery power. If you unplug with the lid open, it waits about 0.7 seconds before trying. Connection time depends on your iPhone and wireless conditions. Switching networks can briefly interrupt sessions. The hotspot uses cellular data.
 
 If you plug the charger back in while using the registered hotspot, the app looks for nearby Wi-Fi networks saved on your Mac. If it finds one, the app briefly disconnects from the hotspot so macOS can auto-join. The app checks internet access once connected. If no saved network is available or the connection fails, the app stays on the hotspot or tries to reconnect to it. It leaves any network you select manually in place.
 
