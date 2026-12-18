@@ -2,6 +2,10 @@
   <img src="docs/images/keep-moving-and-code-on.png" width="192" alt="MacBook과 무선 연결 표시가 그려진 빨간색 KEEP MOVING AND CODE ON 포스터">
 </p>
 
+<p align="center">
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-ko.svg" width="192" alt="Mac용 다운로드 (.pkg)"></a>
+</p>
+
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
 
 <p align="center">

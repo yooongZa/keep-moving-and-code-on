@@ -2,6 +2,10 @@
   <img src="docs/images/keep-moving-and-code-on.png" width="192" alt="紅色的 KEEP MOVING AND CODE ON 海報，上面有一部 MacBook 和無線連線圖示">
 </p>
 
+<p align="center">
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
+</p>
+
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
 
 <p align="center">

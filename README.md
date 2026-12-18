@@ -2,6 +2,10 @@
   <img src="docs/images/keep-moving-and-code-on.png" width="192" alt="A MacBook with a wireless link on a red KEEP MOVING AND CODE ON poster">
 </p>
 
+<p align="center">
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+</p>
+
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
 
 <p align="center">

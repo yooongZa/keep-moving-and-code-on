@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="46" viewBox="0 0 192 46" lang="ko">
+  <title>Mac용 다운로드</title>
+  <rect width="192" height="46" rx="10" fill="#b20d12"/>
+  <path transform="translate(27 13)" d="M10 1v12m-5-5 5 5 5-5M2 13v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"
+        fill="none" stroke="#fff5df" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="110" y="23" text-anchor="middle" dominant-baseline="central" fill="#fff5df"
+        font-family="system-ui, sans-serif" font-size="16" font-weight="650">Mac용 다운로드</text>
+</svg>
