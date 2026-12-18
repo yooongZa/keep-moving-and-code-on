@@ -13,8 +13,12 @@ Open this repository’s **Security → Report a vulnerability** form. Include t
 | Location · 위치 | Contents · 내용 |
 | --- | --- |
 | App preferences · 앱 설정 | Hotspot name and security type, options · 핫스팟 이름과 보안 방식, 사용자가 선택한 옵션 |
-| `~/Library/Application Support/HotspotSwitch` | Network return state and recent events · 이전 Wi-Fi로 돌아갈 때 필요한 정보와 최근 동작 |
+| `~/Library/Application Support/HotspotSwitch` | Hotspot switching state and recent events · 핫스팟 전환 상태와 최근 동작 |
 | `~/Library/Application Support/Codex-Amphetamine/state.json` | Hashed task identifiers, process IDs, a hash of the process start time and executable name, last activity, expiry, hook verification status, timers and settings · 해시 처리한 작업 식별자, 프로세스 번호, 시작 시각과 실행 파일 이름의 해시, 마지막 활동 시각, 만료 시각, 도구별 신호 확인 상태, 타이머와 설정 |
+
+The app keeps the departure Wi-Fi name and security type in memory only, so it can restore the connection if switching to the hotspot fails. It does not write these details to disk.
+
+앱은 핫스팟 전환에 실패했을 때 바로 다시 연결할 수 있도록 출발지 Wi-Fi의 이름과 보안 방식을 메모리에만 잠시 보관합니다. 이 정보는 파일에 기록하지 않습니다.
 
 Hooks read task events locally. The bridge stores no prompts, responses, command text or tool output. Existing settings are backed up beside each edited file as hidden `.bak` files. Those backups may contain unrelated private settings and can remain after removal. Review them locally. Keep settings, backups, raw logs and QR links out of issue reports.
 

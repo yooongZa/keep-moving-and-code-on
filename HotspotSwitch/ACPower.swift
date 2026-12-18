@@ -170,13 +170,13 @@ final class ACPower: NSObject {
             holding = false
             if sentService && HSSendACRequest(ACRequest.none.rawValue) { sentService = false }
             if sentLegacy { sendLegacy(false) }
-            if !sample.safe { note(L("과열로 전원 연결 보호 중지", "Stopped Keep Awake on power due to high temperature")) }
-            else if !(20...100).contains(sample.capacity ?? -1) { note(L("배터리 상태로 전원 연결 보호 중지", "Stopped Keep Awake on power due to battery status")) }
-            else if sample.paused || !sample.owner { note(L("전원 연결 보호 중지", "Stopped Keep Awake on power")) }
-            else if sample.powered == false { note(L("배터리 사용 중", "On battery")) }
-            else if !sample.keepOnAC { note(L("작업 중에만 보호", "Keep awake during tasks only")) }
-            else if sample.powered == true && sample.lid == false { note(L("전원 연결 · 덮개를 닫으면 계속 보호", "Plugged in · Stays awake with the lid closed")) }
-            else { note(L("전원과 덮개 상태 확인 중", "Checking power and lid status")) }
+            if !sample.safe { note(L("Stopped Keep Awake on power due to high temperature")) }
+            else if !(20...100).contains(sample.capacity ?? -1) { note(L("Stopped Keep Awake on power due to battery status")) }
+            else if sample.paused || !sample.owner { note(L("Stopped Keep Awake on power")) }
+            else if sample.powered == false { note(L("On battery")) }
+            else if !sample.keepOnAC { note(L("Keep awake during tasks only")) }
+            else if sample.powered == true && sample.lid == false { note(L("Plugged in · Stays awake with the lid closed")) }
+            else { note(L("Checking power and lid status")) }
             return
         }
         if changed || now >= refreshAt || !holding || (!sentService && power.service == "idle") {
@@ -199,10 +199,10 @@ final class ACPower: NSObject {
             // Codex owns its own trigger while work or grace is in progress.
             sentLegacy = false
         }
-        if request == .closing { note(L("덮개 닫힘 확인 중", "Checking whether the lid is closed")) }
-        else if !holding { note(L("전원 연결 · 시스템 보호 요청 실패", "Plugged in · Couldn’t keep this Mac awake")) }
+        if request == .closing { note(L("Checking whether the lid is closed")) }
+        else if !holding { note(L("Plugged in · Couldn’t keep this Mac awake")) }
         else if protectedByService {
-            note(L("전원 연결 · 덮개를 닫은 동안 계속 보호 중", "Plugged in · Staying awake with the lid closed"))
-        } else { note(L("전원 연결 · 앱에서 시스템 잠자기 방지 중", "Plugged in · App is keeping this Mac awake")) }
+            note(L("Plugged in · Staying awake with the lid closed"))
+        } else { note(L("Plugged in · App is keeping this Mac awake")) }
     }
 }

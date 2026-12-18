@@ -11,7 +11,7 @@ name='KEEP MOVING AND CODE ON.app'
 next="$sandbox/$name"
 app="$destination/$name"
 mkdir -p "$destination" "$scripts" "$sandbox/fakes" "$next/Contents/MacOS" \
-    "$next/Contents/Resources/"{en.lproj,ko.lproj,Python/bin}
+    "$next/Contents/Resources/Python/bin"
 clang -O2 -Wall -Wextra -Werror stage-app.c -o "$scripts/stage-app"
 sed -e 's|^export PATH=.*|export PATH="$sandbox/fakes:/usr/bin:/bin"|' \
     -e 's|^destination=/Applications$|destination="$sandbox/Applications"|' \
@@ -58,13 +58,17 @@ plutil -extract LSMinimumSystemVersion raw -o - "$next/Contents/Info.plist" > "$
 echo TEAM > "$next/valid"
 touch "$next/Contents/MacOS/KEEP MOVING AND CODE ON" "$next/Contents/Resources/Python/bin/python3"
 chmod 700 "$next/Contents/MacOS/KEEP MOVING AND CODE ON" "$next/Contents/Resources/Python/bin/python3"
-for lang in en ko; do
+languages=(en ko ja zh-Hans zh-Hant)
+for lang in "${languages[@]}"; do
     dir="$next/Contents/Resources/$lang.lproj"
-    touch "$dir/InfoPlist.strings"
-    chmod 600 "$dir/InfoPlist.strings"
+    mkdir "$dir"
+    cp "../HotspotSwitch/$lang.lproj/"{InfoPlist.strings,Messages.json} "$dir/"
+    chmod 600 "$dir/"{InfoPlist.strings,Messages.json}
     chmod 700 "$dir"
 done
 ln -s Contents/Resources "$next/resources"
+ln -s Contents/Info.plist "$next/info"
+chmod -h 700 "$next/resources" "$next/info"
 version() { plutil -extract CFBundleVersion raw -o - "$1/Contents/Info.plist"; }
 bundle() {
     echo "$1" > "$scripts/expected-build"
@@ -75,15 +79,27 @@ apply() { /bin/sh "$scripts/postinstall" pkg / /; }
 reject() {
     if apply > "$sandbox/log" 2>&1; then echo 'Unexpected app installation' >&2; exit 1; fi
 }
+missing="$next/Contents/Resources/zh-Hant.lproj/Messages.json"
+mv "$missing" "$sandbox/held"
+bundle 19
+reject
+test ! -e "$app"
+test ! -e "$sandbox/service-called"
+mv "$sandbox/held" "$missing"
 bundle 19
 apply
 test "$(version "$app")" = 19
 test -L "$app/resources"
+test "$(stat -f %Lp "$app/resources")" = 755
+test "$(stat -f %Lp "$app/info")" = 755
+test "$(readlink "$app/info")" = Contents/Info.plist
+test "$(stat -f %Lp "$app/Contents/Info.plist")" = 644
 test "$(stat -f %Lp "$app/Contents/Resources/Python/bin/python3")" = 755
-for lang in en ko; do
+for lang in "${languages[@]}"; do
     dir="$app/Contents/Resources/$lang.lproj"
     test "$(stat -f %Lp "$dir")" = 755
     test "$(stat -f %Lp "$dir/InfoPlist.strings")" = 644
+    test "$(stat -f %Lp "$dir/Messages.json")" = 644
 done
 apply
 echo 501 > "$sandbox/owner"

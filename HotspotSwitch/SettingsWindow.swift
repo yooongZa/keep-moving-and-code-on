@@ -4,8 +4,15 @@ import SwiftUI
 
 @MainActor
 final class SettingsModel: ObservableObject {
+    enum GuideMode { case firstRun, migration, review }
     @Published var showWelcome = false
-    @Published var upgrading = false
+    @Published private(set) var guideMode: GuideMode = .firstRun
+    @Published private(set) var guideStep = 1
+    @Published private(set) var guideConnected: Set<WorkProvider> = []
+    @Published private(set) var guideFailed: Set<WorkProvider> = []
+    private(set) var initialTools: Set<WorkProvider> = []
+    var upgrading: Bool { guideMode == .migration }
+    var reviewingGuide: Bool { guideMode == .review }
     @Published var page: SettingsPage = .power
     @Published private(set) var state: SettingsState
     private let read: () -> SettingsState
@@ -19,6 +26,39 @@ final class SettingsModel: ObservableObject {
     func refresh() {
         let next = read()
         if state != next { state = next }
+    }
+    func beginGuide(_ mode: GuideMode, detected: Set<WorkProvider> = []) {
+        guard !showWelcome else { return }
+        refresh()
+        guideMode = mode
+        guideStep = upgrading ? 3 : 1
+        guideFailed = []
+        guideConnected = reviewingGuide ? Set(WorkProvider.allCases.filter(state.detects)) : []
+        switch mode {
+        case .firstRun: initialTools = detected
+        case .migration: initialTools = state.upgrades
+        case .review: initialTools = guideConnected
+        }
+        showWelcome = true
+    }
+    func guideNext() {
+        guard showWelcome, !state.busy, !upgrading, guideStep < (reviewingGuide ? 4 : 3) else { return }
+        guideStep += 1
+    }
+    func guideBack() {
+        guard showWelcome, !state.busy, !upgrading, guideStep > 1,
+              guideStep < 4 || reviewingGuide else { return }
+        guideStep -= 1
+    }
+    func guideRequests(_ selected: Set<WorkProvider>) -> Set<WorkProvider>? {
+        guard showWelcome, !reviewingGuide, guideStep == 3, !state.busy else { return nil }
+        return guideFailed.isEmpty ? selected.subtracting(guideConnected) : guideFailed
+    }
+    func recordGuideResult(requested: Set<WorkProvider>, failed: Set<WorkProvider>, ready: Bool) {
+        guard showWelcome, !reviewingGuide, guideStep == 3 else { return }
+        guideConnected.formUnion(requested.subtracting(failed))
+        guideFailed = failed
+        if ready && failed.isEmpty && !upgrading { guideStep = 4 }
     }
     func perform(_ action: SettingsAction) {
         handle(action)
@@ -77,24 +117,24 @@ struct StatusMenu: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("작업 유지 설정 열기", "Open Keep Awake settings"))
+        .help(L("Open Keep Awake settings"))
         .accessibilityIdentifier("power-summary")
         separator
         VStack(spacing: 0) {
             if let tools = s.toolNames {
-                row(.power, "chevron.left.forwardslash.chevron.right", L("작업 도구", "Tools"), tools)
+                row(.power, "chevron.left.forwardslash.chevron.right", L("Tools"), tools)
             }
             row(.hotspot, s.connectedToPhone || [.switching, .retrying].contains(s.note) ? "personalhotspot" : "wifi",
-                L("네트워크", "Network"), s.menuNetwork)
-            if let screen = s.menuRemote { row(.remote, "display", L("원격 화면", "Remote display"), screen) }
+                L("Network"), s.menuNetwork)
+            if let screen = s.menuRemote { row(.remote, "display", L("Remote display"), screen) }
         }
         .padding(.horizontal, 7).padding(.vertical, 6)
         if let minutes = s.power.expiring(at: Date().timeIntervalSince1970) {
             separator
             VStack(alignment: .leading, spacing: 7) {
-                Text(L("활동 신호가 없으면 \(minutes)분 후 작업 감지가 끝납니다.", "Without activity, task detection ends in \(minutes) min."))
+                Text(L("Without activity, task detection ends in {0} min.", "\(minutes)"))
                     .fixedSize(horizontal: false, vertical: true)
-                Button(L("지금부터 1시간 깨어 있기", "Stay awake for one hour")) { model.perform(.manual(.extend)) }
+                Button(L("Stay awake for one hour")) { model.perform(.manual(.extend)) }
                     .disabled(!s.canConfigure || !s.power.serviceReady)
                     .accessibilityIdentifier("extend-work")
             }.padding(12)
@@ -108,7 +148,7 @@ struct StatusMenu: View {
             } label: {
                 HStack(spacing: 11) {
                     symbol(stopping ? "stop.circle" : "timer")
-                    Text(stopping ? L("수동 잠자기 방지 종료", "Stop timer") : L("잠자기 방지 설정", "Set a timer"))
+                    Text(stopping ? L("Stop timer") : L("Set a timer"))
                         .font(.system(size: 14.5, weight: .medium))
                     Spacer()
                     if !stopping {
@@ -125,11 +165,11 @@ struct StatusMenu: View {
         }
         separator
         HStack(spacing: 5) {
-            Button { select(nil) } label: { command("gearshape", L("설정…", "Settings…"), "⌘,") }
+            Button { select(nil) } label: { command("gearshape", L("Settings…"), "⌘,") }
                 .keyboardShortcut(",", modifiers: .command)
                 .accessibilityIdentifier("open-settings")
             Spacer(minLength: 0)
-            Button(action: quit) { command("power", L("종료", "Quit"), "⌘Q") }
+            Button(action: quit) { command("power", L("Quit"), "⌘Q") }
                 .keyboardShortcut("q", modifiers: .command)
                 .disabled(s.busy)
                 .accessibilityIdentifier("quit-app")
@@ -166,7 +206,7 @@ struct StatusMenu: View {
             .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
         }
         .buttonStyle(StatusButton())
-        .help(L("\(page.name) 설정 열기", "Open \(page.name) settings"))
+        .help(L("Open {0} settings", page.name))
         .accessibilityIdentifier("status-\(page.rawValue)")
     }
 
@@ -229,33 +269,33 @@ private struct ManualPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(L("잠자기 방지 설정", "Set a timer")).font(.system(size: 16, weight: .semibold))
+            Text(L("Set a timer")).font(.system(size: 16, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .overlay(alignment: .leading) {
-                    circleButton("chevron.left", title: L("뒤로", "Back"), action: back)
+                    circleButton("chevron.left", title: L("Back"), action: back)
                 }
-            Picker(L("유지 시간", "Duration"), selection: $unlimited) {
-                Text(L("시간 지정", "Set duration")).tag(false)
-                Text(L("제한 없음", "No limit")).tag(true)
+            Picker(L("Duration"), selection: $unlimited) {
+                Text(L("Set duration")).tag(false)
+                Text(L("No limit")).tag(true)
             }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
             Group {
                 if unlimited {
                     VStack(spacing: 7) {
                         Image(systemName: "infinity").font(.system(size: 42)).foregroundStyle(Color.accentColor)
-                        Text(L("직접 끌 때까지 유지합니다.", "Stay awake until you stop the timer.")).foregroundStyle(.secondary)
+                        Text(L("Stay awake until you stop the timer.")).foregroundStyle(.secondary)
                     }
                 } else {
                     durationPicker
                 }
             }
             .frame(height: 141)
-            Text(mode == nil ? L("1분부터 1,440분까지 입력하세요.", "Enter 1 to 1,440 minutes.") : L("덮개가 열려 있어도 잠자기를 막습니다.", "Also stays awake with the lid open."))
+            Text(mode == nil ? L("Enter 1 to 1,440 minutes.") : L("Also stays awake with the lid open."))
                 .font(.system(size: 13)).foregroundStyle(mode == nil ? Color.red : Color.secondary)
                 .padding(.bottom, 13)
             Button {
                 if let mode { start(mode) }
             } label: {
-                Text(L("잠자기 방지 시작", "Start")).font(.system(size: 14, weight: .semibold))
+                Text(L("Start")).font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 38)
                     .background(Color(red: 0.03, green: 0.49, blue: 0.94),
@@ -272,16 +312,16 @@ private struct ManualPanel: View {
     private var durationPicker: some View {
         VStack(spacing: 14) {
             HStack(spacing: 15) {
-                circleButton("minus", title: L("5분 줄이기", "Subtract 5 minutes")) { adjust(-5) }
+                circleButton("minus", title: L("Subtract 5 minutes")) { adjust(-5) }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    TextField(L("분", "min"), text: $minutes)
+                    TextField(L("min"), text: $minutes)
                         .textFieldStyle(.plain).multilineTextAlignment(.center)
                         .font(.system(size: 38, weight: .semibold)).monospacedDigit()
                         .frame(width: CGFloat(max(2, min(4, minutes.count))) * 25)
-                        .accessibilityLabel(L("유지 시간(분)", "Duration in minutes"))
-                    Text(L("분", "min")).font(.system(size: 16, weight: .medium))
+                        .accessibilityLabel(L("Duration in minutes"))
+                    Text(L("min")).font(.system(size: 16, weight: .medium))
                 }
-                circleButton("plus", title: L("5분 늘리기", "Add 5 minutes")) { adjust(5) }
+                circleButton("plus", title: L("Add 5 minutes")) { adjust(5) }
             }
             HStack(spacing: 7) {
                 ForEach([15, 30, 60, 120], id: \.self) { value in
@@ -358,7 +398,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let content = NSHostingController(rootView: SettingsContent(model: model))
             content.sizingOptions = []
             let panel = NSWindow(contentViewController: content)
-            panel.title = L("KEEP MOVING AND CODE ON 설정", "KEEP MOVING AND CODE ON Settings")
+            panel.title = L("KEEP MOVING AND CODE ON Settings")
             panel.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             panel.titlebarAppearsTransparent = true
             panel.isReleasedWhenClosed = false
@@ -445,46 +485,49 @@ struct SettingsContent: View {
             Divider()
             HStack(spacing: 16) {
                 HStack(spacing: 8) {
-                    Toggle(L("로그인 시 자동 실행", "Start at login"), isOn: Binding(
+                    Toggle(L("Start at login"), isOn: Binding(
                         get: { s.loginItem == .enabled },
                         set: { model.perform(.launchAtLogin($0)) }))
                         .toggleStyle(.switch)
                         .controlSize(.small)
                         .fixedSize()
                         .disabled(s.loginItem == .unavailable)
-                        .help(L("Mac에 로그인하면 메뉴 막대에서 앱을 시작합니다.", "Launch the menu bar app at login."))
+                        .help(L("Launch the menu bar app at login."))
                         .accessibilityIdentifier("launch-at-login")
                     Button { model.perform(.login) } label: {
                         if s.loginItem == .needsApproval || s.loginItem == .unavailable {
-                            Text(s.loginItem == .needsApproval ? L("승인 필요", "Approve") : L("확인 필요", "Review"))
+                            Text(s.loginItem == .needsApproval ? L("Approve") : L("Review"))
                                 .foregroundStyle(Color.accentColor)
                         } else {
                             Image(systemName: "arrow.up.right.square")
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .accessibilityLabel(L("로그인 항목 열기", "Open Login Items"))
-                    .help(L("시스템 설정에서 로그인 항목 열기", "Open Login Items in System Settings"))
+                    .accessibilityLabel(L("Open Login Items"))
+                    .help(L("Open Login Items in System Settings"))
                 }
                 Divider().frame(height: 14)
                 Button { model.perform(.log) } label: {
-                    Label(L("최근 기록", "Recent activity"), systemImage: "clock.arrow.circlepath")
+                    Label(L("Recent activity"), systemImage: "clock.arrow.circlepath")
                 }
-                .help(L("최근 동작 기록 열기", "Open the activity log"))
+                .help(L("Open the activity log"))
                 Spacer()
                 Menu {
+                    Button(L("Show Guide Again")) { model.beginGuide(.review) }
+                        .disabled(s.busy || s.savingPhone)
+                    Divider()
                     if s.updateAvailable {
-                        Button(L("업데이트 확인…", "Check for Updates…")) { model.perform(.updateApp) }
+                        Button(L("Check for Updates…")) { model.perform(.updateApp) }
                             .disabled(!s.power.canMaintain)
                     }
                     if s.serviceUpdate || s.power.service == "missing" {
-                        Button(L("전원 서비스 설치 또는 업데이트…", "Install or Update Power Service…")) { model.perform(.updateService) }
+                        Button(L("Install or Update Power Service…")) { model.perform(.updateService) }
                     }
-                    Button(L("연동 및 전원 서비스 제거…", "Remove Integrations and Service…")) { model.perform(.remove) }
+                    Button(L("Remove Integrations and Service…")) { model.perform(.remove) }
                 } label: {
-                    Text(L("버전 ", "Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.1"))
+                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.1"))
                 }.menuStyle(.borderlessButton).fixedSize()
-                .accessibilityLabel(L("앱 및 서비스 관리", "Manage app and service"))
+                .accessibilityLabel(L("Manage app and service"))
             }
             .buttonStyle(.plain)
             .font(.system(size: 12))
@@ -497,7 +540,7 @@ struct SettingsContent: View {
             }
         }
         .sheet(isPresented: $model.showWelcome) {
-            WelcomeView(model: model, selected: model.upgrading ? s.upgrades : AppPreferences.detected()).interactiveDismissDisabled()
+            WelcomeView(model: model, selected: model.initialTools).interactiveDismissDisabled()
         }
         .sheet(isPresented: $showsPhoneSetup) { PhoneSetupView() }
     }
@@ -517,7 +560,7 @@ struct SettingsContent: View {
         if let message = s.message {
             Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        group(L("작업 자동 감지", "Automatic task detection")) {
+        group(L("Automatic task detection")) {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
                 ForEach(WorkProvider.allCases, id: \.self) { tool in
                     VStack(alignment: .leading, spacing: 2) {
@@ -525,7 +568,7 @@ struct SettingsContent: View {
                             get: { s.detects(tool) },
                             set: { model.perform(.provider(tool, $0)) }))
                             .toggleStyle(.checkbox)
-                            .help(s.missingProviders.contains(tool) ? L("선택하면 작업 감지 설정을 추가합니다.", "Select to add task hooks.") : tool.name)
+                            .help(s.missingProviders.contains(tool) ? L("Select to add task hooks.") : tool.name)
                             .accessibilityIdentifier("detect-" + tool.rawValue)
                         Text(s.detectionStatus(tool)).font(.caption).foregroundStyle(.secondary)
                             .padding(.leading, 20)
@@ -536,9 +579,9 @@ struct SettingsContent: View {
             .disabled(!s.canConfigure)
             if WorkProvider.allCases.contains(where: { s.detects($0) && s.power.checks[$0.rawValue] != "verified" }) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(L("도구를 다시 열고 짧은 작업을 끝내세요. 신호가 없으면 도구 설정을 확인하고 다시 연결하세요.", "Restart the tool and complete a short task. If no signal arrives, check its settings and reconnect."))
+                    Text(L("Restart the tool and complete a short task. If no signal arrives, check its settings and reconnect."))
                     if s.detects(.codex) && s.power.checks["codex"] != "verified" {
-                        Text(L("Codex 설정의 Hooks에서 변경된 명령을 승인하세요.", "Approve changed commands in Codex Settings → Hooks."))
+                        Text(L("Approve changed commands in Codex Settings → Hooks."))
                     }
                 }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.bottom, 10)
                     .fixedSize(horizontal: false, vertical: true)
@@ -547,21 +590,21 @@ struct SettingsContent: View {
             GracePicker(minutes: s.power.graceMinutes) { model.perform(.grace($0)) }
                 .disabled(!s.canConfigure)
             Divider().padding(.leading, 14)
-            setting(L("전원 연결 시 작업이 없어도 유지", "Stay awake on power without a task"),
+            setting(L("Stay awake on power without a task"),
                 on: s.keepOnAC, action: SettingsAction.keepOnAC)
                 .disabled(s.power.lidClosed != false || !s.canConfigure)
-                .help(L("덮개를 닫은 동안에만 적용됩니다.", "Only applies while the lid is closed."))
+                .help(L("Only applies while the lid is closed."))
         }
         HStack(alignment: .top) {
-            Text(L("과열되거나 배터리가 20% 미만이면 잠자기 방지를 중지합니다.", "Protection stops if the Mac overheats or the battery drops below 20%."))
+            Text(L("Protection stops if the Mac overheats or the battery drops below 20%."))
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             if s.power.hook == .integrated && !s.power.paused && s.power.service != "missing" {
                 Menu {
-                    Button(L("잠자기 방지 일시 정지…", "Pause protection…")) { model.perform(.power) }
+                    Button(L("Pause protection…")) { model.perform(.power) }
                     if s.canFinish {
-                        Button(L("작업 종료 처리…", "Mark tasks as finished…")) { model.perform(.finish) }
+                        Button(L("Mark tasks as finished…")) { model.perform(.finish) }
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 16))
@@ -569,8 +612,8 @@ struct SettingsContent: View {
                 .disabled(!s.canConfigure)
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .accessibilityLabel(L("작업 유지 추가 옵션", "More options"))
-                .help(L("잠자기 방지 일시 정지 및 작업 종료 처리", "Pause protection or mark tasks as finished"))
+                .accessibilityLabel(L("More options"))
+                .help(L("Pause protection or mark tasks as finished"))
                 .fixedSize()
             }
         }
@@ -578,37 +621,36 @@ struct SettingsContent: View {
 
     @ViewBuilder private var hotspot: some View {
         if s.hotspot == nil || s.editingPhone {
-            summary(L("내 핫스팟 등록", "Remember my hotspot"),
-                    detail: L("Mac의 Wi-Fi 메뉴에서 iPhone에 한 번 연결하세요.", "Connect to your iPhone once in the Mac Wi-Fi menu."),
+            summary(L("Remember my hotspot"),
+                    detail: L("Connect to your iPhone once in the Mac Wi-Fi menu."),
                     icon: "personalhotspot", color: .blue) {
                 if s.editingPhone && s.hotspot != nil {
-                    Button(L("취소", "Cancel")) { model.perform(.editPhone(false)) }.disabled(s.savingPhone)
+                    Button(L("Cancel")) { model.perform(.editPhone(false)) }.disabled(s.savingPhone)
                 }
             }
-            group(L("개인용 핫스팟", "Personal Hotspot")) {
+            group(L("Personal Hotspot")) {
                 VStack(alignment: .leading, spacing: 10) {
                     if !s.editingPhone || !s.allowed {
-                        Text(s.allowed ? L("연결된 iPhone 이름을 확인한 뒤 등록하세요.", "Confirm the connected iPhone name before saving.") : L("현재 Wi-Fi 이름을 확인하려면 위치 접근이 필요합니다.", "Allow location access to read your current Wi-Fi name."))
+                        Text(s.allowed ? L("Confirm the connected iPhone name before saving.") : L("Allow location access to read your current Wi-Fi name."))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        Button(s.allowed ? L("현재 Wi-Fi 확인", "Check current Wi-Fi") : L("위치 접근 허용…", "Allow location access…")) {
+                        Button(s.allowed ? L("Check current Wi-Fi") : L("Allow location access…")) {
                             model.perform(s.editingPhone ? .location : .editPhone(true))
                         }.buttonStyle(.borderedProminent)
                     } else {
                         HStack {
-                            Text(L("현재 Wi-Fi", "Current Wi-Fi")).foregroundStyle(.secondary)
+                            Text(L("Current Wi-Fi")).foregroundStyle(.secondary)
                             Spacer()
-                            Text(s.currentLink.network?.name ?? L("연결 확인 중", "Checking…"))
+                            Text(s.currentLink.network?.name ?? L("Checking…"))
                                 .lineLimit(1).truncationMode(.middle).fontWeight(.semibold)
                         }
                         if let error = s.phoneError {
                             Text(error).foregroundStyle(.orange)
                         } else {
-                            Text(L("iPhone 이름을 확인하고 등록하세요. 자동 연결 시 셀룰러 데이터를 사용합니다.",
-                                   "Check your iPhone’s name before saving. Auto-join uses cellular data."))
+                            Text(L("Check your iPhone’s name before saving. Auto-join uses cellular data."))
                                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         let candidate = s.candidate
-                        Button(L("이 핫스팟 사용", "Use this hotspot")) {
+                        Button(L("Use this hotspot")) {
                             if let candidate { model.perform(.remember(candidate)) }
                         }
                         .buttonStyle(.borderedProminent).disabled(candidate == nil || s.savingPhone)
@@ -619,40 +661,40 @@ struct SettingsContent: View {
         } else {
             summary(s.networkTitle, detail: s.networkDetail, icon: "personalhotspot", color: .blue) {
                 if !s.allowed && s.automatic {
-                    Button(L("위치 권한 설정…", "Location access…")) { model.perform(.location) }
+                    Button(L("Location access…")) { model.perform(.location) }
                 } else if s.automatic {
-                    Button(L("연결 확인", "Check connection")) { model.perform(.check) }.disabled(s.note == .testing)
+                    Button(L("Check connection")) { model.perform(.check) }.disabled(s.note == .testing)
                 }
             }
-            group(L("개인용 핫스팟", "Personal Hotspot")) {
+            group(L("Personal Hotspot")) {
                 HStack(spacing: 10) {
                     symbol("iphone")
                     Text(s.hotspot?.name ?? "").fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Button(L("변경", "Change")) { model.perform(.editPhone(true)) }
+                    Button(L("Change")) { model.perform(.editPhone(true)) }
                     Menu {
-                        Button(L("등록 해제…", "Forget hotspot…")) { model.perform(.forget) }
+                        Button(L("Forget hotspot…")) { model.perform(.forget) }
                     } label: { Image(systemName: "ellipsis.circle") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }.padding(.horizontal, 14).frame(minHeight: 44)
                 Divider().padding(.leading, 14)
-                setting(L("이동 시 자동 연결", "Auto-join on the move"), on: s.automatic, action: SettingsAction.automatic)
+                setting(L("Auto-join on the move"), on: s.automatic, action: SettingsAction.automatic)
                 if s.automatic {
                     Divider().padding(.leading, 14)
                     Text(s.returnHint).foregroundStyle(.secondary).font(.callout)
                         .fixedSize(horizontal: false, vertical: true).padding(14)
                 }
             }
-            DisclosureGroup(L("고급 설정", "Advanced"), isExpanded: $advanced) {
-                setting(L("작업 중에만 자동 연결", "Only during tasks or timers"), on: s.workOnly, action: SettingsAction.workOnly)
-                setting(L("Mac의 Wi-Fi 메뉴로 연결", "Use the Mac Wi-Fi menu"),
-                        hint: s.wifiMenu && !s.accessibility ? L("손쉬운 사용 권한이 필요합니다.", "Requires Accessibility access.") : nil,
+            DisclosureGroup(L("Advanced"), isExpanded: $advanced) {
+                setting(L("Only during tasks or timers"), on: s.workOnly, action: SettingsAction.workOnly)
+                setting(L("Use the Mac Wi-Fi menu"),
+                        hint: s.wifiMenu && !s.accessibility ? L("Requires Accessibility access.") : nil,
                         on: s.wifiMenu && s.accessibility, action: SettingsAction.wifiMenu)
             }
         }
         Button { showsPhoneSetup = true } label: {
-            Label(L("iPhone 자동화 설정", "Set up iPhone automation"), systemImage: "qrcode.viewfinder")
-        }.buttonStyle(.link).help(PhoneShortcut.summary).accessibilityIdentifier("iphone-automation")
+            Label(L("Set up iPhone automation"), systemImage: "qrcode.viewfinder")
+        }.buttonStyle(.link).help(PhoneShortcut.automation.guide.summary).accessibilityIdentifier("iphone-automation")
     }
 
     @ViewBuilder private var remote: some View {
@@ -660,15 +702,15 @@ struct SettingsContent: View {
             summary(s.remoteTitle, detail: s.remoteStatus, icon: "display",
                     color: s.remoteEnabled ? .indigo : .secondary) { EmptyView() }
         }
-        group(L("가상 화면", "Virtual display")) {
-            setting(L("덮개를 닫으면 가상 화면 준비", "Prepare a display when the lid closes"), on: s.remoteEnabled, action: SettingsAction.remote)
+        group(L("Virtual display")) {
+            setting(L("Prepare a display when the lid closes"), on: s.remoteEnabled, action: SettingsAction.remote)
             Divider().padding(.leading, 14)
-            detail("display", s.resolution == nil ? L("기본 해상도", "Default resolution") : L("해상도", "Resolution"), s.resolution ?? "1600 × 1000")
+            detail("display", s.resolution == nil ? L("Default resolution") : L("Resolution"), s.resolution ?? "1600 × 1000")
         }
-        Text(L("다른 앱이 만든 가상 화면이 있으면 그 화면을 사용합니다.", "An existing virtual display takes priority."))
+        Text(L("An existing virtual display takes priority."))
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        group(L("화면 잠금", "Screen lock")) {
-            detail("lock", L("잠금 시간과 암호", "Lock delay and password"), L("macOS 설정 따름", "Use macOS settings"))
+        group(L("Screen lock")) {
+            detail("lock", L("Lock delay and password"), L("Use macOS settings"))
         }
     }
 
@@ -753,35 +795,35 @@ private struct GracePicker: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "clock").foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(L("작업 종료 후 유지", "Keep awake after tasks"))
+            Text(L("Keep awake after tasks"))
             Spacer(minLength: 4)
-            Picker(L("작업 종료 후 유지", "Keep awake after tasks"), selection: selection) {
+            Picker(L("Keep awake after tasks"), selection: selection) {
                 ForEach(choices, id: \.self) { value in
                     Text(GracePeriod.title(value)).tag(value)
                 }
                 Divider()
-                Text(L("직접 입력…", "Custom…")).tag(-1)
+                Text(L("Custom…")).tag(-1)
             }
             .pickerStyle(.menu).labelsHidden().frame(width: 124)
             .accessibilityIdentifier("grace-minutes")
-            .help(L("마지막 작업이 끝난 시각부터 계산합니다.", "Starts when the last task ends."))
+            .help(L("Starts when the last task ends."))
         }
         .padding(.horizontal, 14).frame(minHeight: 43)
         .sheet(isPresented: $editing) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(L("작업 종료 후 유지", "Keep awake after tasks")).font(.headline)
+                Text(L("Keep awake after tasks")).font(.headline)
                 HStack {
                     TextField("0~1440", text: $draft)
-                        .accessibilityLabel(L("작업 종료 후 유지 시간(분)", "Additional minutes"))
+                        .accessibilityLabel(L("Additional minutes"))
                         .monospacedDigit().multilineTextAlignment(.trailing).frame(width: 78)
-                    Text(L("분", "min"))
+                    Text(L("min"))
                 }
-                Text(L("최대 1,440분 · 0분은 대기 없음", "Up to 1,440 min · 0 ends protection immediately"))
+                Text(L("Up to 1,440 min · 0 ends protection immediately"))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer()
-                    Button(L("취소", "Cancel")) { editing = false }.keyboardShortcut(.cancelAction)
-                    Button(L("적용", "Apply")) {
+                    Button(L("Cancel")) { editing = false }.keyboardShortcut(.cancelAction)
+                    Button(L("Apply")) {
                         guard let value = GracePeriod.parse(draft) else { return }
                         editing = false
                         if value != minutes { change(value) }

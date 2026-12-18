@@ -153,7 +153,11 @@ class TestRuntime(unittest.TestCase):
             signals.append((t[0], enabled))
             self.assertLess(len(signals), 60)
             return True
-        with patch.object(a.time, 'time', side_effect=lambda: t[0]), patch.object(a.time, 'sleep', side_effect=sleep), patch.object(a, 'send', side_effect=send):
+        # Waiting for ps can call time.sleep and advance the simulated clock
+        # past a scheduled event. Keep this task's process identity fixed.
+        with patch.object(a, 'processes', return_value={os.getpid(): 'test-owner'}), \
+             patch.object(a.time, 'time', side_effect=lambda: t[0]), \
+             patch.object(a.time, 'sleep', side_effect=sleep), patch.object(a, 'send', side_effect=send):
             a.hook(event('UserPromptSubmit'))
             a.worker()
         self.assertEqual([t for t,on in signals if not on], [3020])

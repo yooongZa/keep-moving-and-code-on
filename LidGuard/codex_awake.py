@@ -475,6 +475,20 @@ def finish_confirmed(snapshot, now):
         schedule(state, remaining)
 
 
+def settings_message(locale):
+    # Hooks run in the calling tool's environment, outside the app bundle.
+    parts = locale.lower().split('.')[0].replace('_', '-').split('-')
+    if parts[0] == 'ko':
+        return 'KEEP MOVING AND CODE ON 설정을 확인해 주세요.'
+    if parts[0] == 'ja':
+        return 'KEEP MOVING AND CODE ON の設定を確認してください。'
+    if parts[0] == 'zh':
+        if 'hant' in parts or ('hans' not in parts and {'tw', 'hk', 'mo'}.intersection(parts)):
+            return '請檢查 KEEP MOVING AND CODE ON 的設定。'
+        return '请检查 KEEP MOVING AND CODE ON 的设置。'
+    return 'Check KEEP MOVING AND CODE ON settings.'
+
+
 if __name__ == '__main__':
     os.umask(0o077)
     if sys.argv[1:] == ['worker']:
@@ -510,9 +524,7 @@ if __name__ == '__main__':
         except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
             if provider != 'antigravity':
                 locale = os.environ.get('LC_ALL') or os.environ.get('LANG', '')
-                response['systemMessage'] = ('KEEP MOVING AND CODE ON 설정을 확인해 주세요.'
-                                             if locale.startswith('ko') else
-                                             'Check KEEP MOVING AND CODE ON settings.')
+                response['systemMessage'] = settings_message(locale)
         print(json.dumps(response))
     elif len(sys.argv) == 2:
         try:

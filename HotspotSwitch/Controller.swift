@@ -12,30 +12,30 @@ enum Note: CaseIterable {
 
     var message: String {
         switch self {
-        case .ready: return L("핫스팟 자동 전환 대기 중", "Ready to switch to your hotspot")
-        case .switching: return L("핫스팟에 연결하는 중입니다.", "Connecting to your hotspot.")
-        case .skipped: return L("진행 중인 작업이 없어 Wi-Fi를 유지합니다.", "No active tasks. Staying on Wi-Fi.")
-        case .retrying: return L("핫스팟 연결이 끊겨 다시 연결하고 있습니다.", "Reconnecting to your hotspot.")
-        case .phoneOnline: return L("핫스팟 연결 완료 · 인터넷 응답 확인", "Hotspot connected · Internet verified")
-        case .homeOnline: return L("원래 Wi-Fi 복귀 완료 · 인터넷 응답 확인", "Back on your previous Wi-Fi · Internet verified")
-        case .wifiOnline: return L("현재 Wi-Fi에서 인터넷 응답을 확인했습니다.", "Internet access verified on the current Wi-Fi network.")
-        case .testing: return L("인터넷 연결 확인 중…", "Checking internet access…")
-        case .unverified: return L("Wi-Fi에 연결했지만 인터넷 응답을 확인하지 못했습니다.", "Wi-Fi is connected, but internet access couldn’t be verified.")
-        case .phone: return L("핫스팟에 연결했습니다.", "Connected to your hotspot.")
-        case .check: return L("원래 Wi-Fi를 찾고 있습니다.", "Looking for your previous Wi-Fi network.")
-        case .missing: return L("원래 Wi-Fi가 보이지 않아 핫스팟을 유지합니다.", "Previous Wi-Fi network not found. Staying on your hotspot.")
-        case .scanError: return L("Wi-Fi를 확인하지 못해 핫스팟을 유지합니다.", "Couldn’t scan for Wi-Fi. Staying on your hotspot.")
-        case .home: return L("원래 Wi-Fi에 다시 연결했습니다.", "Reconnected to your previous Wi-Fi network.")
-        case .restored: return L("Wi-Fi 복귀에 실패해 핫스팟을 유지합니다.", "Couldn’t restore Wi-Fi. Back on your hotspot.")
-        case .manual: return L("Mac의 Wi-Fi 메뉴에서 핫스팟을 선택해 주세요.", "Select your hotspot from the Mac Wi-Fi menu.")
-        case .lost: return L("연결을 확인할 수 없습니다. Wi-Fi 메뉴를 확인해 주세요.", "Couldn’t verify the connection. Check the Wi-Fi menu.")
-        case .cancelled: return L("핫스팟으로 전환하지 않고 현재 연결을 유지합니다.", "Staying on the current network.")
-        case .changed: return L("현재 Wi-Fi를 유지하고 자동 복귀를 취소했습니다.", "Staying on your current Wi-Fi. Automatic return canceled.")
-        case .disabled: return L("Wi-Fi가 꺼져 있어 전환을 중지했습니다.", "Stopped switching because Wi-Fi is off.")
-        case .unknown: return L("Wi-Fi 이름을 확인할 수 없어 전환을 중지했습니다.", "Couldn’t read the Wi-Fi name. Switching stopped.")
-        case .permission: return L("Wi-Fi 이름을 읽으려면 위치 서비스 허용이 필요합니다.", "Allow location access to read the Wi-Fi name.")
-        case .power: return L("충전 케이블 상태를 읽을 수 없습니다.", "Couldn’t determine whether the charger is connected.")
-        case .paused: return L("자동 전환을 일시 정지했습니다.", "Automatic switching paused.")
+        case .ready: return L("Ready to switch to your hotspot")
+        case .switching: return L("Connecting to your hotspot.")
+        case .skipped: return L("No active tasks. Staying on Wi-Fi.")
+        case .retrying: return L("Reconnecting to your hotspot.")
+        case .phoneOnline: return L("Hotspot connected · Internet verified")
+        case .homeOnline: return L("Wi-Fi connected · Internet verified")
+        case .wifiOnline: return L("Internet access verified on the current Wi-Fi network.")
+        case .testing: return L("Checking internet access…")
+        case .unverified: return L("Wi-Fi is connected, but internet access couldn’t be verified.")
+        case .phone: return L("Connected to your hotspot.")
+        case .check: return L("Looking for saved Wi-Fi networks nearby.")
+        case .missing: return L("No saved Wi-Fi networks found. Staying on your hotspot.")
+        case .scanError: return L("Couldn’t scan for Wi-Fi. Staying on your hotspot.")
+        case .home: return L("Connected to Wi-Fi. Checking internet access…")
+        case .restored: return L("Couldn’t use Wi-Fi. Back on your hotspot.")
+        case .manual: return L("Select your hotspot from the Mac Wi-Fi menu.")
+        case .lost: return L("Couldn’t verify the connection. Check the Wi-Fi menu.")
+        case .cancelled: return L("Staying on the current network.")
+        case .changed: return L("Staying on your current Wi-Fi. Automatic return canceled.")
+        case .disabled: return L("Stopped switching because Wi-Fi is off.")
+        case .unknown: return L("Couldn’t read the Wi-Fi name. Switching stopped.")
+        case .permission: return L("Allow location access to read the Wi-Fi name.")
+        case .power: return L("Couldn’t determine whether the charger is connected.")
+        case .paused: return L("Automatic switching paused.")
         }
     }
 }
@@ -66,7 +66,6 @@ final class Controller {
         record(nil)
     }
 
-    // Editing the profile must not consume the original 30-minute deadline.
     // Only a completed, uninterrupted connection may survive the edit. Never
     // carry a pending join, loss retry, or return verification into a new mode.
     func suspendForEditing(on link: Link) {
@@ -78,38 +77,90 @@ final class Controller {
         plan = SwitchPlan(hotspot: target, saved: trip)
     }
 
-    // A Wi-Fi association alone does not confirm internet access. Keep the
-    // original deadline until verification, and only fall back once per check.
+    // Ignore any late probe results once the destination changes.
     func cancelReturn() {
         guard pendingHome != nil else { return }
+        endTrip()
+    }
+
+    private func endTrip() {
         pendingHome = nil
         plan.trip = nil
         record(nil)
     }
 
-    func finishReturn(_ network: WiFi, online: Bool, now: TimeInterval = Date().timeIntervalSince1970) {
+    func finishReturn(_ network: WiFi, online: Bool) {
         guard let hotspot = plan.hotspot, pendingHome == network else { return }
-        guard enabled(), radio.link.network == network, let trip = plan.trip,
-              radio.power == trip.plugged else {
+        let live = radio.link
+        guard enabled(), radio.power == true, live == .connected(network) || live == .disconnected else {
             cancelReturn()
             if enabled() { report(.changed) }
             return
         }
-        if online {
+        if online && live == .connected(network) {
             cancelReturn()
             report(.homeOnline)
             return
         }
-        let result = radio.join(hotspot, from: .connected(network), powered: trip.plugged)
-        guard enabled() else { cancelReturn(); return }
+        restore(hotspot, from: live)
+    }
+
+    private func restore(_ hotspot: WiFi, from expected: Link) {
+        pendingHome = nil
+        guard enabled(), radio.power == true, radio.link == expected else { endTrip(); return }
+        let result = radio.join(hotspot, from: expected, powered: true)
+        guard enabled() else { endTrip(); return }
         if result.network == hotspot {
-            pendingHome = nil
-            if now >= trip.deadline { plan.trip?.checkedAtThirty = true }
-            record(plan.trip)
             report(.restored)
         } else {
-            cancelReturn()
-            report(result.network == network ? .unverified : (result.network != nil ? .changed : .lost))
+            endTrip()
+            if result.network == nil { report(.lost) }
+            else { report(result == expected ? .unverified : .changed) }
+        }
+    }
+
+    private func stopChecking(_ hotspot: WiFi) {
+        guard enabled() else { return }
+        switch radio.link {
+        case .connected(hotspot): report(.phone)
+        case .connected: endTrip(); report(.changed)
+        case .off: endTrip(); report(.disabled)
+        case .unavailable: report(.unknown)
+        case .disconnected: report(.lost)
+        }
+    }
+
+    private func checkNearbyWiFi(from hotspot: WiFi) {
+        report(.check)
+        let saved: [WiFi]
+        do { saved = try radio.nearbySavedNetworks(excluding: hotspot) }
+        catch {
+            if enabled(), radio.power == true, radio.link == .connected(hotspot) { report(.scanError) }
+            else { stopChecking(hotspot) }
+            return
+        }
+        // Any change before the app releases the hotspot belongs to the user
+        // or the system. Never roll it back, even if it appears in the scan.
+        guard enabled(), radio.power == true, radio.link == .connected(hotspot) else {
+            stopChecking(hotspot)
+            return
+        }
+        guard !saved.isEmpty else { report(.missing); return }
+        guard let result = radio.allowAutoJoin(from: hotspot),
+              enabled(), radio.power == true, result == radio.link else {
+            stopChecking(hotspot)
+            return
+        }
+        switch result {
+        case .connected(hotspot):
+            report(.restored)
+        case .connected(let network) where saved.contains(network):
+            pendingHome = network
+            report(.home)
+        case .disconnected:
+            restore(hotspot, from: .disconnected)
+        case .connected, .off, .unavailable:
+            stopChecking(hotspot)
         }
     }
 
@@ -117,7 +168,12 @@ final class Controller {
         guard let hotspot = plan.hotspot, enabled() else { return }
         guard let ac = radio.power else { cancelReturn(); report(.power); return }
         if let pendingHome {
-            if plan.plugged == ac && radio.link.network == pendingHome { return }
+            let live = radio.link
+            if ac && live == .connected(pendingHome) { return }
+            if ac && live == .disconnected {
+                restore(hotspot, from: .disconnected)
+                return
+            }
             cancelReturn()
             report(.changed)
         }
@@ -163,26 +219,8 @@ final class Controller {
             } else if radio.power != true {
                 report(.manual)
             }
-        case .check(let source):
-            report(.check)
-            let found: Bool
-            do { found = try radio.visible(source) } catch { report(.scanError); return }
-            guard enabled(), radio.link.network == hotspot else { return }
-            guard found else { report(.missing); return }
-            guard radio.power == ac else { return }
-            var result = radio.join(source, from: .connected(hotspot), powered: ac)
-            if result == .disconnected, enabled(), radio.link == .disconnected, let powered = radio.power {
-                result = radio.join(hotspot, from: .disconnected, powered: powered)
-            }
-            guard enabled() else { return }
-            if result.network == source {
-                pendingHome = source
-                report(.home)
-            } else if result.network == hotspot {
-                report(.restored)
-            } else {
-                report(.lost)
-            }
+        case .check:
+            checkNearbyWiFi(from: hotspot)
         }
     }
 
@@ -195,7 +233,6 @@ final class Controller {
         if !t.requested && !t.joined { return max(0.05, t.departed + 0.66 - now) }
         if let retry = t.retryAt, retry > now { return min(2, retry - now) }
         if !t.joined { return 2 }
-        if !t.checkedAtThirty && t.deadline > now { return min(12, t.deadline - now) }
         return 12
     }
 }

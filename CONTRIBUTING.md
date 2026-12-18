@@ -22,7 +22,7 @@ The portable build downloads pinned dependencies on first use. Include a regress
 | Change · 변경 대상 | Include · 확인할 동작 |
 | --- | --- |
 | Task hooks · 작업 연동 | Matching progress, missing stops, overlapping tasks, custom hooks, rollback · 같은 작업의 진행 신호, 종료 누락, 동시 작업, 사용자 명령 보존, 실패 복구 |
-| Wi-Fi | Unplug, reconnect, missing network, manual network selection · 충전기 분리와 재연결, 이전 Wi-Fi 없음, 사용자가 직접 선택한 네트워크 |
+| Wi-Fi | Unplug, reconnect, saved Wi-Fi at a different location, no saved networks nearby, offline fallback, manual network selection · 충전기 분리와 재연결, 다른 장소에서 저장된 Wi-Fi 연결, 주변에 저장된 Wi-Fi가 없는 경우, 인터넷 연결 실패 시 핫스팟 복구, 사용자가 직접 선택한 네트워크 |
 | Power service · 전원 서비스 | User switch, lid reopening, expiry and restoration · 사용자 전환, 덮개 다시 열기, 요청 만료와 설정 복구 |
 | Installer · 설치 프로그램 | Fresh install, signed upgrade, reinstall, downgrade rejection and recovery · 신규 설치, 서명된 앱 업데이트, 재설치, 이전 빌드 거부와 복구 |
 | Sparkle | Signed feed and package, interruption, tasks during download, relaunch · 목록과 패키지 서명, 다운로드 중단, 도중에 시작한 작업, 재실행 |

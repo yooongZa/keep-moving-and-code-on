@@ -6,6 +6,8 @@ work="$(mktemp -d "${TMPDIR:-/private/tmp}/HotspotSwitch-build.XXXXXXXX")"
 app="$work/KEEP MOVING AND CODE ON.app"
 flags=(-swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path "$work/modules" -warnings-as-errors)
 export KMC_TEST_LANGUAGE=ko
+languages=(en ko ja zh-Hans zh-Hant)
+/usr/bin/python3 -IB check-localizations.py "${languages[@]}"
 if [[ ! -s 'Shortcuts/HotspotSwitch Wi-Fi.shortcut' || ! -s 'Shortcuts/HotspotSwitch On.shortcut' ]]; then
     export KMC_MANUAL_SHORTCUTS=1
 fi
@@ -14,7 +16,7 @@ swiftc "${flags[@]}" "${sources[@]}" Tests.swift -o "$work/Tests"
 "$work/Tests"
 swiftc "${flags[@]}" Localization.swift Updates.swift PowerControl.swift PowerTests.swift -o "$work/PowerTests"
 "$work/PowerTests"
-swiftc "${flags[@]}" RemoteScreenPlan.swift RemoteScreenTests.swift -o "$work/RemoteScreenTests"
+swiftc "${flags[@]}" Localization.swift RemoteScreenPlan.swift RemoteScreenTests.swift -o "$work/RemoteScreenTests"
 "$work/RemoteScreenTests"
 clang -Wall -Wextra -Werror -fobjc-arc -mmacosx-version-min=14.0 -O2 -c VirtualScreen.m -o "$work/VirtualScreen.o"
 clang -Wall -Wextra -Werror -fobjc-arc -mmacosx-version-min=14.0 -O2 -c ACSupport.m -o "$work/ACSupport.o"
@@ -27,11 +29,14 @@ swiftc "${flags[@]}" "${sources[@]}" "${settings[@]}" SettingsTests.swift -o "$w
 "$work/SettingsTests"
 resources="$app/Contents/Resources/Power"
 mkdir -p "$app/Contents/Resources"
-cp -R ko.lproj en.lproj "$app/Contents/Resources/"
-chmod 755 "$app/Contents/Resources/"{ko,en}.lproj
-chmod 644 "$app/Contents/Resources/"{ko,en}.lproj/InfoPlist.strings
+for language in "${languages[@]}"; do
+    dir="$app/Contents/Resources/$language.lproj"
+    mkdir -p "$dir"
+    /usr/bin/install -m 644 "$language.lproj/"{InfoPlist.strings,Messages.json} "$dir/"
+done
 if [[ -z "${KMC_MANUAL_SHORTCUTS:-}" ]]; then
     /usr/bin/install -m 644 "Shortcuts/HotspotSwitch Wi-Fi.shortcut" "Shortcuts/HotspotSwitch On.shortcut" "$app/Contents/Resources/"
+    /usr/bin/install -m 644 Shortcuts/wifi-trigger.webp Shortcuts/wifi-switches.webp "$app/Contents/Resources/"
 fi
 if [[ -s Assets/AppIcon.png ]]; then
     /usr/bin/swift -module-cache-path "$work/modules" Assets/MakeIcon.swift Assets/AppIcon.png "$work/AppIcon.iconset"

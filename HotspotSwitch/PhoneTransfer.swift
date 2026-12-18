@@ -7,40 +7,78 @@ import Combine
 // external dependencies or access to the Wi-Fi switching queue.
 struct PhoneFiles {
     let path = "/" + UUID().uuidString + "/"
-    let files: [String: Data]
+    private let files: [String: Data]
+    private let pages: [PhoneShortcut: [AppLanguage: Data]]
 
     init?(folder: URL?) {
         var result = [String: Data]()
+        var guides = [PhoneShortcut: [AppLanguage: Data]]()
         for variant in PhoneShortcut.allCases {
             guard let file = variant.file(in: folder), let bytes = try? Data(contentsOf: file),
                   bytes.starts(with: "AEA1".utf8) else { return nil }
             result[variant.download] = bytes
+            for language in AppLanguage.allCases {
+                let guide = PhoneGuide(variant: variant, language: language)
+                guides[variant, default: [:]][language] = Data(guide.page(guideFolder: folder).utf8)
+            }
         }
         files = result
+        pages = guides
+    }
+
+    // Resolve each request independently. For equal weights keep the browser's order.
+    static func preferredLanguage(_ headers: ArraySlice<String>) -> AppLanguage {
+        var selected = AppLanguage.en
+        var best = 0.0
+        for header in headers.prefix(while: { !$0.isEmpty }) {
+            let field = header.split(separator: ":", maxSplits: 1)
+            guard field.count == 2, field[0].lowercased() == "accept-language" else { continue }
+            for range in field[1].split(separator: ",") {
+                let parts = range.lowercased().split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
+                guard let language = AppLanguage.matching(parts[0].trimmingCharacters(in: .whitespaces)) else { continue }
+                var weight = 1.0
+                if parts.count == 2 {
+                    let parameter = parts[1].trimmingCharacters(in: .whitespaces)
+                    guard parameter.hasPrefix("q="), let q = Double(parameter.dropFirst(2)), (0...1).contains(q) else { continue }
+                    weight = q
+                }
+                if weight > best {
+                    selected = language
+                    best = weight
+                }
+            }
+        }
+        return selected
     }
 
     func response(_ request: Data) -> Data {
-        let first = String(decoding: request.prefix { $0 != 13 }, as: UTF8.self).split(separator: " ")
-        var status = "404 Not Found", type = "text/plain", disposition = ""
+        let lines = String(decoding: request, as: UTF8.self).components(separatedBy: "\r\n")
+        let first = lines[0].split(separator: " ")
+        var status = "404 Not Found", type = "text/plain", extraHeaders = ""
         var data = Data()
         if first.count == 3, first[0] == "GET" || first[0] == "HEAD",
            first[2] == "HTTP/1.1" || first[2] == "HTTP/1.0" {
             for variant in PhoneShortcut.allCases {
-                if first[1] == path + variant.rawValue {
+                let base = path + variant.rawValue
+                let choice = AppLanguage.allCases.first { first[1] == base + "?lang=" + $0.rawValue }
+                if first[1] == base || choice != nil {
+                    let language = choice ?? Self.preferredLanguage(lines.dropFirst())
+                    guard let page = pages[variant]?[language] else { continue }
                     status = "200 OK"
                     type = "text/html; charset=utf-8"
-                    data = Data(variant.page.utf8)
+                    extraHeaders = "Content-Language: \(language.rawValue)\r\nVary: Accept-Language\r\n"
+                    data = page
                 } else if first[1] == path + variant.download, let file = files[variant.download] {
                     status = "200 OK"
                     type = "application/octet-stream"
-                    disposition = "Content-Disposition: attachment; filename=\"\(variant.fileName)\"\r\n"
+                    extraHeaders = "Content-Disposition: attachment; filename=\"\(variant.fileName)\"\r\n"
                     data = file
                 }
             }
         }
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\n\(disposition)Content-Length: \(data.count)\r\n"
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\n\(extraHeaders)Content-Length: \(data.count)\r\n"
             + "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
-            + "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n"
+            + "Content-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n"
             + "Connection: close\r\n\r\n"
         return Data(header.utf8) + (first.first == "HEAD" ? Data() : data)
     }

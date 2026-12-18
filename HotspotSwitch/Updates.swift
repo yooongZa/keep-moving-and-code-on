@@ -53,7 +53,7 @@ extension AppUpdates: SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard PowerSnapshot.read().canMaintain else {
             throw NSError(domain: "KeepMoving.Update", code: 1, userInfo: [NSLocalizedDescriptionKey:
-                L("작업이 끝난 뒤 덮개를 열고 다시 시도하세요.", "Open the lid and try again after your tasks finish.")])
+                L("Open the lid and try again after your tasks finish.")])
         }
     }
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {

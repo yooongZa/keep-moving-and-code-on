@@ -6,9 +6,9 @@ enum SettingsPage: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var name: String {
         switch self {
-        case .power: return L("작업 유지", "Keep Awake")
-        case .hotspot: return L("핫스팟", "Hotspot")
-        case .remote: return L("원격 화면", "Remote Display")
+        case .power: return L("Keep Awake")
+        case .hotspot: return L("Hotspot")
+        case .remote: return L("Remote Display")
         }
     }
     var symbol: String {
@@ -25,7 +25,7 @@ enum SettingsAction: Equatable {
     case manual(ManualMode), provider(WorkProvider, Bool), grace(Int)
     case launchAtLogin(Bool)
     case location, check, login, log, keepOnAC(Bool), editPhone(Bool), remember(WiFi), forget
-    case welcome(Set<WorkProvider>, Bool, Bool), skipSetup, remove, updateService, updateApp
+    case welcome(Set<WorkProvider>, Bool), finishGuide(Bool), skipSetup, remove, updateService, updateApp
 }
 
 // The system owns this preference. Re-read it before applying a click because
@@ -70,8 +70,8 @@ struct PowerHeader {
 
     static func duration(_ minutes: Int) -> String {
         switch minutes {
-        case 60, 120: return L("\(minutes / 60)시간", "\(minutes / 60) hr")
-        default: return L("\(minutes)분", "\(minutes) min")
+        case 60, 120: return L("{0} hr", "\(minutes / 60)")
+        default: return L("{0} min", "\(minutes)")
         }
     }
 }
@@ -94,17 +94,17 @@ struct SettingsState: Equatable {
     }
     func detectionStatus(_ tool: WorkProvider) -> String {
         switch hookStatus[tool.rawValue] {
-        case "upgrade": return L("연동 업데이트 필요", "Update hooks")
-        case "partial": return L("다시 연결 필요", "Reconnect")
-        case "disabled": return L("도구에서 꺼짐", "Disabled in tool")
-        case "conflict", "error": return L("사용자 설정 확인", "Check settings")
+        case "upgrade": return L("Update hooks")
+        case "partial": return L("Reconnect")
+        case "disabled": return L("Disabled in tool")
+        case "conflict", "error": return L("Check settings")
         default: break
         }
-        guard detects(tool) else { return L("미연결", "Not connected") }
+        guard detects(tool) else { return L("Not connected") }
         switch power.checks[tool.rawValue] {
-        case "verified": return L("시작·종료 확인", "Start and end verified")
-        case "started": return L("시작 신호 확인", "Start received")
-        default: return L("설정 등록됨", "Registered")
+        case "verified": return L("Start and end verified")
+        case "started": return L("Start received")
+        default: return L("Registered")
         }
     }
     var message: String?
@@ -114,7 +114,6 @@ struct SettingsState: Equatable {
     var workOnly = false
     var wifiMenu = false
     var accessibility = false
-    var trip: Trip?
     var remoteEnabled = true
     var remoteStatus = ""
     var virtualName: String?
@@ -142,80 +141,80 @@ struct SettingsState: Equatable {
     // A job signal is not proof that this app is keeping the Mac awake.
     var header: PowerHeader {
         switch power.service {
-        case "thermal": return PowerHeader(.safety, L("이동 작업 불가", "Keep Awake unavailable"), L("과열로 잠자기 방지를 중지했습니다.", "Keep Awake stopped due to high temperature."))
-        case "low-battery": return PowerHeader(.safety, L("이동 작업 불가", "Keep Awake unavailable"), L("배터리가 20% 미만입니다.", "Battery is below 20%."))
-        case "battery-unknown": return PowerHeader(.safety, L("이동 작업 불가", "Keep Awake unavailable"), L("배터리 상태를 확인할 수 없습니다.", "Battery status is unavailable."))
+        case "thermal": return PowerHeader(.safety, L("Keep Awake unavailable"), L("Keep Awake stopped due to high temperature."))
+        case "low-battery": return PowerHeader(.safety, L("Keep Awake unavailable"), L("Battery is below 20%."))
+        case "battery-unknown": return PowerHeader(.safety, L("Keep Awake unavailable"), L("Battery status is unavailable."))
         default: break
         }
-        if installing { return PowerHeader(.pending, L("설치 대기 중", "Waiting for installation"), L("설치가 끝날 때까지 덮개를 열어 두세요.", "Leave the lid open until installation finishes.")) }
-        if busy { return PowerHeader(.pending, L("설정 확인 중", "Checking settings"), L("변경 내용을 확인하고 있습니다.", "Confirming your changes.")) }
-        if power.hook == .changed { return PowerHeader(.attention, L("연동 확인 필요", "Check integrations"), power.status) }
-        if power.service == "missing" { return PowerHeader(.attention, L("전원 설정 필요", "Set up power service"), power.status) }
-        if power.hook == .original { return PowerHeader(.attention, L("전원 관리 전환 필요", "Switch power service"), power.status) }
-        if power.paused { return PowerHeader(.paused, L("잠자기 방지 일시 정지", "Keep Awake paused"), L("작업 유지 설정에서 다시 시작할 수 있습니다.", "Resume in Keep Awake settings.")) }
+        if installing { return PowerHeader(.pending, L("Waiting for installation"), L("Leave the lid open until installation finishes.")) }
+        if busy { return PowerHeader(.pending, L("Checking settings"), L("Confirming your changes.")) }
+        if power.hook == .changed { return PowerHeader(.attention, L("Check integrations"), power.status) }
+        if power.service == "missing" { return PowerHeader(.attention, L("Set up power service"), power.status) }
+        if power.hook == .original { return PowerHeader(.attention, L("Switch power service"), power.status) }
+        if power.paused { return PowerHeader(.paused, L("Keep Awake paused"), L("Resume in Keep Awake settings.")) }
 
         if powerOn {
             if power.manualSeconds != 0 {
                 let remaining = PowerHeader.duration((power.manualSeconds + 59) / 60)
-                return PowerHeader(.timer, L("잠자기 방지 중", "Keeping Mac awake"), power.manualSeconds < 0
-                    ? L("직접 해제할 때까지 깨어 있습니다.", "Your Mac stays awake until you stop the timer.") : L("설정한 시간이 \(remaining) 남았습니다.", "\(remaining) left on the timer."))
+                return PowerHeader(.timer, L("Keeping Mac awake"), power.manualSeconds < 0
+                    ? L("Your Mac stays awake until you stop the timer.") : L("{0} left on the timer.", remaining))
             }
             if power.lidClosed == true {
                 // Power alone can keep a closed laptop awake even after grace ends.
                 if (keepOnAC && power.externalPowerConnected == true) {
-                    return PowerHeader(.active, L("작업 준비 완료", "Ready to work"), L("전원이 연결된 동안 깨어 있습니다.", "Your Mac stays awake while plugged in."))
+                    return PowerHeader(.active, L("Ready to work"), L("Your Mac stays awake while plugged in."))
                 }
                 if power.active > 0 {
-                    return PowerHeader(.active, L("이동하며 작업 중", "Working on the go"), power.graceMinutes == 0
-                        ? L("작업이 끝나면 잠자기 방지를 해제합니다.", "Your Mac can sleep when the task ends.")
-                        : L("작업이 끝난 후 \(PowerHeader.duration(power.graceMinutes)) 기다립니다.", "Stays awake for \(PowerHeader.duration(power.graceMinutes)) after the task ends."))
+                    return PowerHeader(.active, L("Working on the go"), power.graceMinutes == 0
+                        ? L("Your Mac can sleep when the task ends.")
+                        : L("Stays awake for {0} after the task ends.", PowerHeader.duration(power.graceMinutes)))
                 }
                 if power.seconds > 0 {
-                    return PowerHeader(.grace, L("작업을 마치고 대기 중", "Task complete"), L("\((power.seconds + 59) / 60)분 후 잠자기 방지를 해제합니다.", "Your Mac can sleep in \((power.seconds + 59) / 60) min."))
+                    return PowerHeader(.grace, L("Task complete"), L("Your Mac can sleep in {0} min.", "\((power.seconds + 59) / 60)"))
                 }
             }
-            return PowerHeader(.pending, L("잠자기 방지 중", "Keeping Mac awake"), L("덮개와 전원 상태를 확인하고 있습니다.", "Checking lid and power status."))
+            return PowerHeader(.pending, L("Keeping Mac awake"), L("Checking lid and power status."))
         }
 
         switch power.service {
         case "idle", "expired":
             if power.disabled == true {
-                return PowerHeader(.attention, L("잠자기 설정 확인 필요", "Check sleep settings"), L("다른 설정에서 잠자기를 막고 있습니다.", "Another setting is keeping this Mac awake."))
+                return PowerHeader(.attention, L("Check sleep settings"), L("Another setting is keeping this Mac awake."))
             }
             guard power.lidClosed != nil, power.disabled != nil else {
-                return PowerHeader(.attention, L("전원 상태 확인 필요", "Check power status"), L("덮개와 잠자기 설정을 확인할 수 없습니다.", "Lid and sleep status are unavailable."))
+                return PowerHeader(.attention, L("Check power status"), L("Lid and sleep status are unavailable."))
             }
             if power.manualSeconds != 0 {
-                return PowerHeader(.pending, L("잠자기 방지 준비 중", "Preparing Keep Awake"), L("수동 설정을 확인하고 있습니다.", "Checking the manual timer."))
+                return PowerHeader(.pending, L("Preparing Keep Awake"), L("Checking the manual timer."))
             }
             if power.lidClosed == true {
                 if power.active > 0 || (keepOnAC && power.externalPowerConnected == true) || power.seconds > 0 {
-                    return PowerHeader(.attention, L("잠자기 방지 확인 필요", "Check Keep Awake"), L("덮개를 열고 작업 유지 설정을 확인하세요.", "Open the lid and check Keep Awake settings."))
+                    return PowerHeader(.attention, L("Check Keep Awake"), L("Open the lid and check Keep Awake settings."))
                 }
-                return PowerHeader(.paused, L("잠자기 방지 해제", "Sleep allowed"), L("작업이 없어 잠자면서 이동합니다.", "No active tasks. Your Mac can sleep."))
+                return PowerHeader(.paused, L("Sleep allowed"), L("No active tasks. Your Mac can sleep."))
             }
             if !lidSensorReady {
-                return PowerHeader(.attention, L("덮개 센서 확인 필요", "Check lid sensor"),
-                    L("덮개를 닫기 전에 수동 타이머를 시작하세요.", "Start a manual timer before closing the lid."))
+                return PowerHeader(.attention, L("Check lid sensor"),
+                    L("Start a manual timer before closing the lid."))
             }
-            if power.active > 0 { return PowerHeader(.ready, L("이동 준비 완료", "Ready to go"), L("맥북을 닫아도 작업은 계속됩니다.", "Your tasks can continue with the lid closed.")) }
+            if power.active > 0 { return PowerHeader(.ready, L("Ready to go"), L("Your tasks can continue with the lid closed.")) }
             if (keepOnAC && power.externalPowerConnected == true) {
-                return PowerHeader(.ready, L("이동 준비 완료", "Ready to go"), L("전원이 연결된 동안 덮개를 닫아도 깨어 있습니다.", "Stays awake with the lid closed while plugged in."))
+                return PowerHeader(.ready, L("Ready to go"), L("Stays awake with the lid closed while plugged in."))
             }
-            return PowerHeader(.ready, L("이동 준비 완료", "Ready to go"), L("작업이 없어 잠자면서 이동합니다.", "No active tasks. Your Mac can sleep."))
-        case "arming": return PowerHeader(.pending, L("잠자기 방지 준비 중", "Preparing Keep Awake"), power.status)
-        case "preexisting": return PowerHeader(.attention, L("잠자기 설정 확인 필요", "Check sleep settings"), power.status)
-        default: return PowerHeader(.attention, L("전원 상태 확인 필요", "Check power status"), power.status)
+            return PowerHeader(.ready, L("Ready to go"), L("No active tasks. Your Mac can sleep."))
+        case "arming": return PowerHeader(.pending, L("Preparing Keep Awake"), power.status)
+        case "preexisting": return PowerHeader(.attention, L("Check sleep settings"), power.status)
+        default: return PowerHeader(.attention, L("Check power status"), power.status)
         }
     }
 
     var toolNames: String? {
         if power.active > 0 {
             let names = WorkProvider.allCases.filter { power.activeProviders.contains($0) }.map(\.name)
-            return names.isEmpty ? L("확인 중", "Checking") : names.joined(separator: " · ")
+            return names.isEmpty ? L("Checking") : names.joined(separator: " · ")
         }
         if power.lidClosed == true && ((keepOnAC && power.externalPowerConnected == true) || power.seconds > 0) { return nil }
-        return L("없음", "None")
+        return L("None")
     }
 
     var canFinish: Bool {
@@ -228,8 +227,8 @@ struct SettingsState: Equatable {
     }
     var powerButton: String? {
         if busy || installing { return nil }
-        if power.needsRepair { return L("서비스 복구…", "Repair service…") }
-        if power.hook == .integrated && power.service != "missing" { return power.paused ? L("다시 시작", "Resume") : L("일시 정지…", "Pause…") }
+        if power.needsRepair { return L("Repair service…") }
+        if power.hook == .integrated && power.service != "missing" { return power.paused ? L("Resume") : L("Pause…") }
         return power.action
     }
 
@@ -241,23 +240,23 @@ struct SettingsState: Equatable {
         return note
     }
     var networkTitle: String {
-        if hotspot == nil { return L("핫스팟 등록", "Set up hotspot") }
-        if !automatic { return L("자동 전환 일시 정지", "Auto-switching paused") }
-        if !allowed { return L("위치 권한 필요", "Allow location access") }
+        if hotspot == nil { return L("Set up hotspot") }
+        if !automatic { return L("Auto-switching paused") }
+        if !allowed { return L("Allow location access") }
         switch networkNote {
-        case .switching, .retrying: return L("핫스팟 연결 중", "Connecting to hotspot")
-        case .phone, .phoneOnline, .missing, .scanError, .restored: return L("핫스팟 사용 중", "Using hotspot")
-        case .home, .homeOnline, .wifiOnline: return L("Wi-Fi 연결됨", "Wi-Fi connected")
-        case .testing: return L("인터넷 확인 중", "Checking internet")
-        case .check: return L("Wi-Fi 확인 중", "Checking Wi-Fi")
-        case .disabled: return L("Wi-Fi 꺼짐", "Wi-Fi off")
-        case .manual, .lost, .unknown, .permission, .unverified, .power: return L("연결 확인 필요", "Check connection")
-        case .paused: return L("일시 정지", "Paused")
-        default: return L("자동 전환 대기 중", "Ready to switch")
+        case .switching, .retrying: return L("Connecting to hotspot")
+        case .phone, .phoneOnline, .missing, .scanError, .restored: return L("Using hotspot")
+        case .home, .homeOnline, .wifiOnline: return L("Wi-Fi connected")
+        case .testing: return L("Checking internet")
+        case .check: return L("Checking Wi-Fi")
+        case .disabled: return L("Wi-Fi off")
+        case .manual, .lost, .unknown, .permission, .unverified, .power: return L("Check connection")
+        case .paused: return L("Paused")
+        default: return L("Ready to switch")
         }
     }
     var networkDetail: String? {
-        if !allowed { return L("Wi-Fi 이름을 읽으려면 위치 접근을 허용하세요.", "Allow location access to read the Wi-Fi name.") }
+        if !allowed { return L("Allow location access to read the Wi-Fi name.") }
         guard automatic else { return nil }
         switch networkNote {
         case .ready, .testing, .paused: return nil
@@ -265,30 +264,25 @@ struct SettingsState: Equatable {
         }
     }
     var returnHint: String {
-        if let trip, trip.original != nil {
-            if trip.checkedAtThirty { return L("다음에 충전기를 연결할 때 다시 확인합니다.", "Checks again the next time you plug in.") }
-            let time = Date(timeIntervalSince1970: trip.deadline).formatted(date: .omitted, time: .shortened)
-            return L("충전기를 연결하거나 \(time)에 원래 Wi-Fi를 찾습니다.", "Looks for your previous Wi-Fi network when you plug in or at \(time).")
-        }
-        return L("충전기를 다시 연결하거나 분리 후 30분이 지나면 이전 Wi-Fi를 찾습니다.", "Looks for your previous Wi-Fi network when you plug in or 30 minutes after unplugging.")
+        L("When you plug in, macOS can join a saved Wi-Fi network nearby. If it can’t get online, the app returns to your hotspot.")
     }
     var menuNetwork: String {
-        if hotspot == nil { return L("핫스팟 설정…", "Set Up Hotspot…") }
-        if currentLink == .off { return L("Wi-Fi 꺼짐", "Wi-Fi off") }
+        if hotspot == nil { return L("Set Up Hotspot…") }
+        if currentLink == .off { return L("Wi-Fi off") }
         if automatic && allowed && [.switching, .retrying, .unverified].contains(note) { return networkTitle }
         switch currentLink {
-        case .connected(let wifi): return wifi == hotspot ? L("\(wifi.name ?? "iPhone") 핫스팟", "\(wifi.name ?? "iPhone") hotspot") : "Wi-Fi"
-        case .disconnected: return L("연결 안 됨", "Not connected")
+        case .connected(let wifi): return wifi == hotspot ? L("{0} hotspot", wifi.name ?? "iPhone") : "Wi-Fi"
+        case .disconnected: return L("Not connected")
         case .off, .unavailable: return networkTitle
         }
     }
     var remoteTitle: String {
-        if !remoteEnabled { return L("가상 화면 준비 꺼짐", "Virtual display off") }
+        if !remoteEnabled { return L("Virtual display off") }
         if let name = virtualName { return name }
-        return power.lidClosed == false ? L("가상 화면 대기 중", "Virtual display on standby") : L("화면 상태 확인", "Check display status")
+        return power.lidClosed == false ? L("Virtual display on standby") : L("Check display status")
     }
     var menuRemote: String? {
         guard remoteEnabled, power.lidClosed == true, virtualName != nil else { return nil }
-        return L("가상 화면 사용 중", "Virtual display active")
+        return L("Virtual display active")
     }
 }

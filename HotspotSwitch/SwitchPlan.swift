@@ -45,30 +45,32 @@ enum Link: Equatable {
 }
 
 struct Trip: Codable, Equatable {
-    let original: WiFi?
+    // Used only to recover a failed departure. Never persist or replay this SSID.
+    var original: WiFi? = nil
     let departed: TimeInterval
     // Trips from versions without a confirmed target must never be replayed.
     let hotspot: WiFi?
     var plugged = false
     var requested = false
     var joined = false
-    var checkedAtThirty = false
     var checkWhenReady = false
     // Optional for trips saved by 2.0. Never disconnect a working network to retry.
     var attempts: Int?
     var retryAt: TimeInterval?
     var lostAt: TimeInterval?
     var allowRetryOnWake: Bool?
-    var deadline: TimeInterval { departed + 30 * 60 }
+
+    private enum CodingKeys: String, CodingKey {
+        case departed, hotspot, plugged, requested, joined, attempts, retryAt, lostAt, allowRetryOnWake
+    }
 }
 
 enum Action: Equatable {
-    case idle, wait, cancelled, switchToPhone(WiFi?), connected, check(WiFi)
+    case idle, wait, cancelled, switchToPhone(WiFi?), connected, check
     case changed, disabled, unknown, reconnect, skipped
 }
 
-// Accessed by one serial queue. The 30-minute deadline belongs to the unplug
-// event. Reconnecting power does not reset it, even if a scan finds nothing.
+// Accessed by one serial queue. Each battery-to-AC edge can trigger one scan.
 struct SwitchPlan {
     let hotspot: WiFi?
     var trip: Trip?
@@ -82,9 +84,9 @@ struct SwitchPlan {
     var waitingForWork: Bool { awaitingWork != nil }
     init(hotspot: WiFi?, saved: Trip? = nil) {
         self.hotspot = hotspot?.canRemember == true ? hotspot : nil
-        guard let target = self.hotspot, let saved, saved.hotspot == target,
-              saved.original?.id != target.id else { return }
+        guard let target = self.hotspot, let saved, saved.hotspot == target, saved.joined else { return }
         trip = saved
+        trip?.original = nil
         plugged = saved.plugged
     }
 
@@ -145,27 +147,27 @@ struct SwitchPlan {
             trip = departure
             awaitingWork = nil
         }
+        // This also covers starting the app on battery while already tethered.
+        if returned && current == hotspot && trip == nil {
+            trip = Trip(departed: now, hotspot: hotspot, joined: true)
+        }
         guard var t = trip else { return .idle }
         t.plugged = ac
-        if returned { t.checkWhenReady = true }
+        t.checkWhenReady = ac && (returned || t.checkWhenReady)
 
         if current == hotspot {
             let first = !t.joined
             t.joined = true
+            t.original = nil
             let recovered = t.lostAt != nil
             t.retryAt = nil
             t.lostAt = nil
             t.attempts = nil
             t.allowRetryOnWake = nil
-            guard let original = t.original else {
-                trip = nil
-                return .connected
-            }
-            if t.checkWhenReady || (!t.checkedAtThirty && now >= t.deadline) {
+            if t.checkWhenReady {
                 t.checkWhenReady = false
-                if now >= t.deadline { t.checkedAtThirty = true }
                 trip = t
-                return .check(original)
+                return .check
             }
             trip = t
             return first || recovered ? .connected : .idle
@@ -194,7 +196,8 @@ struct SwitchPlan {
             trip = t
             return .idle
         }
-        if ac || now >= t.deadline {
+        // Expire stale, unsuccessful outbound retries without initiating a scan.
+        if ac || now - t.departed >= 30 * 60 {
             trip = nil
             return .cancelled
         }

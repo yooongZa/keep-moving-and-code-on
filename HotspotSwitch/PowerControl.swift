@@ -112,7 +112,7 @@ enum GracePeriod {
         return value
     }
     static func title(_ minutes: Int) -> String {
-        minutes == 0 ? L("대기 없음", "No delay") : L("\(minutes)분", "\(minutes) min")
+        minutes == 0 ? L("No delay") : L("{0} min", "\(minutes)")
     }
 }
 
@@ -169,10 +169,10 @@ struct PowerSnapshot: Equatable {
         return Int(min(ceil(until - now), 86400))
     }
     var manualSummary: String? {
-        if manualSeconds == -1 { return L("제한 없음", "Until stopped") }
+        if manualSeconds == -1 { return L("Until stopped") }
         guard manualSeconds > 0 else { return nil }
         let minutes = (manualSeconds + 59) / 60
-        return L("\(minutes)분 남음", "\(minutes) min left")
+        return L("{0} min left", "\(minutes)")
     }
     var needsRepair: Bool {
         ["stale", "stopped", "wrong-owner", "service-mismatch"].contains(service)
@@ -196,44 +196,44 @@ struct PowerSnapshot: Equatable {
     }
 
     var status: String {
-        if hook == .changed { return L("작업 감지 설정을 확인해 주세요.", "Check your task detection settings.") }
+        if hook == .changed { return L("Check your task detection settings.") }
         if hook == .original {
-            if service == "missing" { return L("Amphetamine 연동 중 · 전원 관리 설정 필요", "Using Amphetamine · Set up the power service") }
-            if service == "stale" { return L("전원 관리 서비스 응답 대기 중", "Waiting for the power service") }
+            if service == "missing" { return L("Using Amphetamine · Set up the power service") }
+            if service == "stale" { return L("Waiting for the power service") }
             if service == "active" && disabled == true && lidClosed == true {
-                return L("Codex는 Amphetamine 연동 중 · 덮개를 열면 전환 가능", "Codex uses Amphetamine. Open the lid to switch.")
+                return L("Codex uses Amphetamine. Open the lid to switch.")
             }
-            return L("Amphetamine 연동 중 · 전원 관리 전환 대기", "Using Amphetamine · Ready to switch")
+            return L("Using Amphetamine · Ready to switch")
         }
-        if paused { return L("잠자기 방지 일시 정지", "Keep Awake paused") }
+        if paused { return L("Keep Awake paused") }
         switch service {
-        case "thermal": return L("발열로 잠자기 방지 중단", "Keep Awake stopped due to high temperature")
-        case "low-battery": return L("배터리 20% 미만으로 잠자기 방지 중단", "Keep Awake stopped below 20% battery")
-        case "wrong-owner": return L("로그인한 계정으로 전원 서비스를 사용할 수 없습니다.", "The power service isn’t ready for this account.")
-        case "service-mismatch": return L("전원 서비스 업데이트가 필요합니다.", "Update the power service.")
-        case "no-console-owner": return L("사용자 로그인 대기 중", "Waiting for login")
-        case "preexisting": return L("다른 설정에서 잠자기를 막고 있습니다.", "Another setting is keeping this Mac awake.")
-        case "active" where disabled == true: return L("덮개를 닫아도 잠자기 방지 중", "Keeping this Mac awake with the lid closed")
-        case "battery-unknown": return L("배터리 상태를 확인할 수 없어 보호 중단", "Keep Awake stopped because battery status is unavailable.")
+        case "thermal": return L("Keep Awake stopped due to high temperature")
+        case "low-battery": return L("Keep Awake stopped below 20% battery")
+        case "wrong-owner": return L("The power service isn’t ready for this account.")
+        case "service-mismatch": return L("Update the power service.")
+        case "no-console-owner": return L("Waiting for login")
+        case "preexisting": return L("Another setting is keeping this Mac awake.")
+        case "active" where disabled == true: return L("Keeping this Mac awake with the lid closed")
+        case "battery-unknown": return L("Keep Awake stopped because battery status is unavailable.")
         case "idle" where lidClosed == false && manualSeconds == 0:
-            return active > 0 ? L("이동 준비 완료 · macOS 잠자기 설정 사용", "Ready to go · Using macOS sleep settings") : L("다음 작업 대기 중", "Waiting for the next task")
-        case "idle" where !working: return L("다음 작업 대기 중", "Waiting for the next task")
-        case "idle", "arming": return L("작업 신호 확인 중", "Checking for active tasks")
-        case "missing", "stale", "stopped": return L("전원 관리 서비스 확인 필요", "Check the power service")
-        case "expired": return L("작업 신호가 만료돼 잠자기 방지 해제", "Keep Awake stopped because the task signal expired.")
-        case "manual-override": return L("직접 변경한 전원 설정 유지 중", "Keeping your power settings")
-        default: return L("잠자기 방지 상태 확인 필요", "Check Keep Awake status")
+            return active > 0 ? L("Ready to go · Using macOS sleep settings") : L("Waiting for the next task")
+        case "idle" where !working: return L("Waiting for the next task")
+        case "idle", "arming": return L("Checking for active tasks")
+        case "missing", "stale", "stopped": return L("Check the power service")
+        case "expired": return L("Keep Awake stopped because the task signal expired.")
+        case "manual-override": return L("Keeping your power settings")
+        default: return L("Check Keep Awake status")
         }
     }
     var graceSummary: String? {
         guard active == 0, seconds > 0, working, manualSeconds == 0 else { return nil }
-        return L("작업 후 대기 \((seconds + 59) / 60)분 남음", "After task · \((seconds + 59) / 60) min left")
+        return L("After task · {0} min left", "\((seconds + 59) / 60)")
     }
     var action: String? {
         if hook == .changed { return nil }
-        if service == "missing" { return L("잠자기 방지 설정…", "Set Up Keep Awake…") }
-        if hook == .original { return L("전원 관리 확인 및 전환…", "Review and Switch Power Service…") }
-        return paused ? L("잠자기 방지 다시 시작", "Resume Keep Awake") : L("잠자기 방지 일시 정지…", "Pause Keep Awake…")
+        if service == "missing" { return L("Set Up Keep Awake…") }
+        if hook == .original { return L("Review and Switch Power Service…") }
+        return paused ? L("Resume Keep Awake") : L("Pause Keep Awake…")
     }
     var readyForTest: Bool {
         hook == .original && lidClosed == false && disabled == false &&

@@ -45,13 +45,16 @@ static void prepare(char *path) {
                 if (strstr(link, "..") || !realpath(p, resolved) ||
                     strncmp(root, resolved, len) || resolved[len] != '/')
                     errx(1, "External or dangling link: %s", p);
-                if (lchown(p, owner, group)) err(1, "Link ownership");
-                continue;
+                break;
             }
             default: errx(1, "Unexpected bundle entry: %s", p);
         }
-        mode_t mode = (S_ISDIR(s->st_mode) || (s->st_mode & 0111)) ? 0755 : 0644;
-        if (lchown(p, owner, group) || chmod(p, mode)) err(1, "Permissions: %s", p);
+        // Installer extracts with umask 077. On macOS a root-only framework
+        // link prevents other users from reading it during signature checks.
+        int isLink = S_ISLNK(s->st_mode);
+        mode_t mode = (isLink || S_ISDIR(s->st_mode) || (s->st_mode & 0111)) ? 0755 : 0644;
+        if (lchown(p, owner, group) || (isLink ? lchmod(p, mode) : chmod(p, mode)))
+            err(1, "Permissions: %s", p);
         struct stat after;
         if (lstat(p, &after) || after.st_uid != owner || after.st_gid != group ||
             (after.st_mode & 07777) != mode) errx(1, "Invalid ownership or mode: %s", p);

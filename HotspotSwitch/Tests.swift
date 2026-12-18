@@ -1,4 +1,5 @@
 import Foundation
+import CoreWLAN
 
 final class FakeRadio: Radio {
     var power: Bool? = true
@@ -6,12 +7,31 @@ final class FakeRadio: Radio {
     var found = true
     var failScan = false
     var failJoin = false
-    var dropOnReturn = false
+    var nearby = [home]
+    var autoJoinResult = Link.connected(home)
+    var scans: [WiFi] = []
+    var autoJoins: [WiFi] = []
     var onScan: () -> Void = {}
+    var beforeAutoJoin: () -> Void = {}
+    var duringAutoJoin: () -> Void = {}
     var beforeJoin: () -> Void = {}
     var duringJoin: () -> Void = {}
     var checks: [Data] = []
     var joins: [Data] = []
+    func nearbySavedNetworks(excluding hotspot: WiFi) throws -> [WiFi] {
+        scans.append(hotspot)
+        onScan()
+        if failScan { throw CocoaError(.fileReadUnknown) }
+        return nearby
+    }
+    func allowAutoJoin(from hotspot: WiFi) -> Link? {
+        beforeAutoJoin()
+        guard power == true, link == .connected(hotspot) else { return nil }
+        autoJoins.append(hotspot)
+        link = autoJoinResult
+        duringAutoJoin()
+        return link
+    }
     func visible(_ network: WiFi) throws -> Bool {
         checks.append(network.id)
         onScan()
@@ -24,8 +44,7 @@ final class FakeRadio: Radio {
         guard link == expected, power == powered else { return link }
         joins.append(id)
         duringJoin()
-        if dropOnReturn && id == home.id { link = .disconnected }
-        else if !failJoin { link = .connected(target) }
+        if !failJoin { link = .connected(target) }
         return link
     }
 }
@@ -87,7 +106,7 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
                 r.power = true; c.lid = { false }; c.update(now: 0)
                 unplug(r,c); c.lid = { true }; c.update(now: 4)
                 r.power = true; c.update(now: 7); c.update(now: 2000)
-                precondition(r.joins.isEmpty && r.checks.isEmpty && c.plan.trip == nil)
+                precondition(r.joins.isEmpty && r.checks.isEmpty && r.scans.isEmpty && c.plan.trip == nil)
             }
         }
         try test("saved trips must match both the confirmed target and its security") { r,c in
@@ -96,7 +115,7 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             for target in [nil, other, WiFi(id: phone.id, security: 11)] {
                 let resumed = Controller(r, hotspot: target, saved: saved)
                 resumed.update(now: 4000)
-                precondition(resumed.plan.trip == nil && r.checks.isEmpty)
+                precondition(resumed.plan.trip == nil && r.checks.isEmpty && r.scans.isEmpty)
             }
             var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as! [String: Any]
             legacy.removeValue(forKey: "hotspot")
@@ -116,18 +135,18 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
         }
         test("replace during return cancels old verification and waits for a fresh departure") { r,c in
             let replacement = WiFi(id: other.id, security: 13)
-            unplug(r,c); c.update(now: 1801)
+            unplug(r,c); r.power = true; c.update(now: 1801)
             precondition(c.pendingHome == home)
             c.setHotspot(replacement)
-            c.finishReturn(home, online: false, now: 1810); c.update(now: 2000)
-            precondition(r.joins == [phone.id, home.id] && c.pendingHome == nil)
+            c.finishReturn(home, online: false); c.update(now: 2000)
+            precondition(r.joins == [phone.id] && c.pendingHome == nil)
             r.power = true; c.update(now: 2010); r.power = false
             c.update(now: 2020); c.update(now: 2021)
             precondition(r.link == .connected(replacement) && c.plan.trip?.hotspot == replacement)
             c.update(now: 3820)
-            precondition(r.joins == [phone.id, home.id, replacement.id, home.id])
+            precondition(r.joins == [phone.id, replacement.id] && r.scans == [phone])
         }
-        test("cancel or failed save on the same hotspot preserves the original return deadline") { r,c in
+        test("cancel or failed save on the same hotspot preserves the trip until replug") { r,c in
             var saved: Trip?
             c.record = { saved = $0 }
             unplug(r,c)
@@ -139,20 +158,22 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             c.suspendForEditing(on: r.link)
             c.update(now: 900)
             c.suspendForEditing(on: r.link)
-            precondition(c.plan.trip == original && saved == original && saved?.deadline == 1801)
+            precondition(c.plan.trip == original && saved == original && saved?.departed == 1)
             c.enabled = { true }; c.update(now: 1800.9)
-            precondition(r.joins == [phone.id] && r.checks.isEmpty)
+            precondition(r.joins == [phone.id] && r.checks.isEmpty && r.scans.isEmpty)
             c.update(now: 1801)
-            precondition(c.pendingHome == home && r.joins == [phone.id, home.id])
+            precondition(r.scans.isEmpty && c.pendingHome == nil)
+            r.power = true; c.update(now: 1802)
+            precondition(c.pendingHome == home && r.autoJoins == [phone])
         }
-        test("replug during editing waits for cancel and checks the previous Wi-Fi once") { r,c in
+        test("replug during editing waits for cancel and scans once") { r,c in
             unplug(r,c)
             c.enabled = { false }; c.suspendForEditing(on: r.link)
             r.power = true; c.update(now: 10)
             precondition(r.joins == [phone.id])
             c.suspendForEditing(on: r.link)
             c.enabled = { true }; c.update(now: 11); c.update(now: 12)
-            precondition(c.pendingHome == home && r.checks == [home.id])
+            precondition(c.pendingHome == home && r.scans == [phone])
         }
         test("editing cancels pending joins, return verification and disconnect retries") { _, _ in
             for phase in 0...3 {
@@ -162,13 +183,13 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
                     r.power = false; c.update(now: 1)
                 } else {
                     unplug(r,c)
-                    if phase == 1 { c.update(now: 1801) }
+                    if phase == 1 { r.power = true; c.update(now: 1801) }
                     if phase == 2 { r.link = .disconnected; c.update(now: 10); r.link = .connected(phone) }
                     if phase == 3 { r.link = .connected(other) }
                 }
                 let joins = r.joins
                 c.suspendForEditing(on: r.link)
-                c.finishReturn(home, online: false, now: 1803)
+                c.finishReturn(home, online: false)
                 c.update(now: 2000)
                 precondition(c.plan.trip == nil && c.pendingHome == nil && r.joins == joins)
             }
@@ -178,13 +199,13 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             r.link = .connected(WiFi(id: phone.id, security: 0))
             r.power = true; c.update(now: 10)
             r.power = false; c.update(now: 20); c.update(now: 21); c.update(now: 2000)
-            precondition(r.joins == [phone.id] && r.checks.isEmpty && c.plan.trip == nil)
+            precondition(r.joins == [phone.id] && r.checks.isEmpty && r.scans.isEmpty && c.plan.trip == nil)
         }
         test("disabling during scan suppresses both home and emergency recovery joins") { r,c in
             unplug(r,c)
             r.onScan = { c.enabled = { false } }
-            c.update(now: 1801)
-            precondition(r.joins == [phone.id])
+            r.power = true; c.update(now: 1801)
+            precondition(r.scans == [phone] && r.autoJoins.isEmpty && r.joins == [phone.id])
             let second = FakeRadio(), pending = Controller(second, hotspot: phone)
             second.duringJoin = { second.link = .disconnected }; second.failJoin = true
             second.onScan = { pending.enabled = { false } }
@@ -199,14 +220,14 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             precondition(r.joins.isEmpty && c.plan.trip == nil)
         }
         test("every network status is translated in the selected language") { _, _ in
-            if let forced = ProcessInfo.processInfo.environment["KMC_TEST_LANGUAGE"], ["ko", "en"].contains(forced) {
-                precondition(AppLanguage.isKorean == (forced == "ko"))
+            if let forced = ProcessInfo.processInfo.environment["KMC_TEST_LANGUAGE"], AppLanguage(rawValue: forced) != nil {
+                precondition(AppLanguage.current.rawValue == forced)
             }
             for note in Note.allCases {
                 let message = note.message
                 precondition(!message.isEmpty)
                 let containsKorean = message.range(of: "[가-힣]", options: .regularExpression) != nil
-                precondition(containsKorean == AppLanguage.isKorean)
+                precondition(containsKorean == (AppLanguage.current == .ko))
             }
         }
         test("quick unplug and replug") { r, c in
@@ -214,72 +235,155 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             r.power = true; c.update(now: 1.4); c.update(now: 2)
             precondition(r.joins.isEmpty && c.plan.trip == nil)
         }
-        test("unplug once, replug before deadline") { r, c in
+        test("scan requires a visible saved SSID and matching security, excluding the phone") { _,_ in
+            let hidden = WiFi(id: Data("<redacted>".utf8), security: home.security)
+            let unknown = WiFi(id: other.id, security: CWSecurity.unknown.rawValue)
+            let lookalike = WiFi(id: Data("Other ".utf8), security: other.security)
+            let matches = MacWiFi.candidates([phone, home, hidden, unknown, lookalike], excluding: phone) {
+                [phone.id, other.id, hidden.id].contains($0) && $1 == .wpa2Personal
+            }
+            precondition(matches.isEmpty)
+            let conflict = MacWiFi.candidates([home, other], excluding: phone) { id, mode in
+                mode == .wpa2Personal || (id == home.id && mode == .none)
+            }
+            precondition(conflict == [other])
+            let savedOpen = WiFi(id: home.id, security: CWSecurity.none.rawValue)
+            let open = MacWiFi.candidates([savedOpen], excluding: phone) { _, mode in mode == .none }
+            precondition(open == [savedOpen])
+        }
+        test("personal and enterprise profiles match the advertised security family") { _,_ in
+            let personal = WiFi(id: home.id, security: CWSecurity.personal.rawValue)
+            let enterprise = WiFi(id: other.id, security: CWSecurity.enterprise.rawValue)
+            let matches = MacWiFi.candidates([personal, enterprise], excluding: phone) { _, mode in
+                mode == .wpa2Personal || mode == .wpa3Enterprise
+            }
+            precondition(matches == [home, WiFi(id: other.id, security: CWSecurity.wpa3Enterprise.rawValue)])
+            let transition = WiFi(id: home.id, security: CWSecurity.wpa3Transition.rawValue)
+            let modes = MacWiFi.candidates([transition], excluding: phone) { _, mode in
+                mode == .wpa3Transition || mode == .wpa2Personal
+            }
+            precondition(modes == [transition, home])
+        }
+        test("replug lets macOS choose a saved destination different from departure") { r,c in
             unplug(r,c)
-            c.update(now: 2)
-            precondition(r.joins == [phone.id] && c.plan.trip?.joined == true)
-            r.power = true; c.update(now: 10); c.update(now: 1810)
-            precondition(c.pendingHome == home && c.plan.trip?.joined == true)
-            c.finishReturn(home, online: true, now: 1811)
-            precondition(r.joins == [phone.id,home.id] && r.checks == [home.id] && c.plan.trip == nil)
+            precondition(r.joins == [phone.id] && c.plan.trip?.joined == true && c.plan.trip?.original == nil)
+            r.nearby = [home, other]
+            r.autoJoinResult = .connected(other)
+            r.power = true; c.update(now: 10); c.update(now: 12)
+            precondition(c.pendingHome == other && r.scans == [phone] && r.autoJoins == [phone])
+            c.finishReturn(other, online: true)
+            c.update(now: 1810)
+            precondition(r.joins == [phone.id] && r.checks.isEmpty && c.plan.trip == nil && r.link == .connected(other))
         }
         test("replug during association") { r,c in
             r.duringJoin = { r.power = true }
             unplug(r,c)
-            c.finishReturn(home, online: true, now: 12)
-            precondition(r.joins == [phone.id,home.id] && c.plan.trip == nil)
+            precondition(c.pendingHome == home && r.autoJoins == [phone])
+            c.finishReturn(home, online: true)
+            precondition(r.joins == [phone.id] && c.plan.trip == nil)
         }
-        test("replug away, then 29:59 and 30:00") { r,c in
+        test("no nearby saved Wi-Fi keeps hotspot until another replug") { r,c in
             unplug(r,c)
-            r.power = true; r.found = false; c.update(now: 25)
-            r.found = true; c.update(now: 1800)
-            precondition(r.joins == [phone.id] && r.checks.count == 1)
-            c.update(now: 1801)
-            precondition(r.joins.last == home.id && r.checks == [home.id, home.id])
+            r.power = true; r.nearby = []; c.update(now: 25)
+            r.nearby = [home]; c.update(now: 1800); c.update(now: 1801); c.update(now: 3600)
+            precondition(r.scans == [phone] && r.autoJoins.isEmpty && r.link == .connected(phone))
+            r.power = false; c.update(now: 3601)
+            r.power = true; c.update(now: 3602)
+            precondition(r.scans == [phone,phone] && r.autoJoins == [phone] && c.pendingHome == home)
         }
-        test("battery return when still near original Wi-Fi") { r,c in
+        test("remaining on battery never scans at or after 30 minutes") { r,c in
             unplug(r,c)
-            c.update(now: 1800.9)
-            precondition(r.checks.isEmpty)
-            c.update(now: 1801)
-            precondition(r.joins == [phone.id,home.id])
+            c.update(now: 1800.9); c.update(now: 1801); c.update(now: 86400)
+            precondition(r.scans.isEmpty && r.checks.isEmpty && r.link == .connected(phone))
+            r.power = true; c.update(now: 86401)
+            precondition(r.scans == [phone] && c.pendingHome == home)
         }
-        test("no original at 30 minutes, reconnect on later plug") { r,c in
-            unplug(r,c); r.found = false
-            c.update(now: 1801); c.update(now: 2000)
-            precondition(r.checks == [home.id] && r.link == .connected(phone))
-            r.power = true; r.found = true; c.update(now: 3600)
-            precondition(r.joins == [phone.id,home.id])
+        test("failed departure restores the original network only if visible") { _,_ in
+            for visible in [true, false] {
+                let r = FakeRadio(), c = Controller(r, hotspot: phone)
+                c.update(now: 0)
+                r.found = visible
+                r.duringJoin = {
+                    r.link = .disconnected
+                    r.failJoin = true
+                    r.duringJoin = {}
+                }
+                r.onScan = { r.failJoin = false }
+                unplug(r,c)
+                precondition(r.checks == [home.id] && r.scans.isEmpty)
+                precondition(r.joins == (visible ? [phone.id,home.id] : [phone.id]))
+                precondition(r.link == (visible ? .connected(home) : .disconnected))
+            }
         }
-        test("replug and deadline together cause one scan") { r,c in
-            unplug(r,c); r.found = false; r.power = true
-            c.update(now: 1801); c.update(now: 1900)
-            precondition(r.checks == [home.id] && r.joins == [phone.id])
+        test("replug waits through a transient hotspot loss and scans once after recovery") { r,c in
+            unplug(r,c)
+            r.link = .disconnected; r.power = true; c.update(now: 4)
+            precondition(r.scans.isEmpty)
+            r.link = .connected(phone); c.update(now: 5); c.update(now: 6)
+            precondition(r.scans == [phone] && r.autoJoins == [phone] && c.pendingHome == home)
+        }
+        test("unplug cancels a deferred arrival scan") { r,c in
+            unplug(r,c)
+            r.link = .disconnected; r.power = true; c.update(now: 4)
+            r.power = false; c.update(now: 5)
+            r.link = .connected(phone); c.update(now: 6); c.update(now: 1801)
+            precondition(r.scans.isEmpty && r.joins == [phone.id])
         }
         test("manual Wi-Fi choice") { r,c in
             unplug(r,c); r.link = .connected(other)
             r.power = true; c.update(now: 5); c.update(now: 1900)
-            precondition(r.checks.isEmpty && r.joins == [phone.id] && c.plan.trip == nil)
+            precondition(r.checks.isEmpty && r.scans.isEmpty && r.joins == [phone.id] && c.plan.trip == nil)
         }
-        test("manual choice during scan") { r,c in
-            unplug(r,c); r.onScan = { r.link = .connected(other) }
+        test("manual choice during scan takes precedence even if saved") { r,c in
+            unplug(r,c); r.nearby = [other]; r.onScan = { r.link = .connected(other) }
+            r.power = true; c.update(now: 6); c.update(now: 7)
+            precondition(r.joins == [phone.id] && r.autoJoins.isEmpty && r.link == .connected(other))
+            precondition(c.pendingHome == nil)
+        }
+        test("manual selection in the last check before releasing the phone is never rolled back") { r,c in
+            unplug(r,c)
+            r.beforeAutoJoin = { r.link = .connected(home) }
             r.power = true; c.update(now: 6)
-            precondition(r.joins == [phone.id] && r.link == .connected(other))
+            c.finishReturn(home, online: false)
+            precondition(r.autoJoins.isEmpty && r.joins == [phone.id] && r.link == .connected(home))
+            precondition(c.pendingHome == nil && c.plan.trip == nil)
         }
         test("scan error preserves hotspot") { r,c in
-            unplug(r,c); r.failScan = true; c.update(now: 1801)
-            precondition(r.joins == [phone.id] && r.link == .connected(phone))
+            unplug(r,c); r.failScan = true; r.power = true; c.update(now: 6)
+            precondition(r.scans == [phone] && r.autoJoins.isEmpty && r.link == .connected(phone))
         }
         test("association drops link, restore phone") { r,c in
-            unplug(r,c); r.dropOnReturn = true; c.update(now: 1801)
-            precondition(r.joins == [phone.id,home.id,phone.id] && r.link == .connected(phone))
+            unplug(r,c); r.autoJoinResult = .disconnected; r.power = true; c.update(now: 6)
+            c.update(now: 2000)
+            precondition(r.scans == [phone] && r.joins == [phone.id,phone.id] && r.link == .connected(phone))
+        }
+        test("disable or unplug during auto-join stops recovery and verification") { _,_ in
+            for changePower in [true, false] {
+                for link in [Link.disconnected, .connected(home)] {
+                    let r = FakeRadio(), c = Controller(r, hotspot: phone)
+                    c.update(now: 0); unplug(r,c); r.autoJoinResult = link
+                    r.duringAutoJoin = {
+                        if changePower { r.power = false } else { c.enabled = { false } }
+                    }
+                    r.power = true; c.update(now: 6)
+                    precondition(c.pendingHome == nil && r.joins == [phone.id] && r.link == link)
+                }
+            }
+        }
+        test("auto-join keeps phone or respects a different manual choice") { _,_ in
+            for link in [Link.connected(phone), .connected(other), .connected(WiFi(id: home.id, security: 0)), .off] {
+                let r = FakeRadio(), c = Controller(r, hotspot: phone)
+                c.update(now: 0); unplug(r,c); r.autoJoinResult = link
+                r.power = true; c.update(now: 6); c.update(now: 7)
+                precondition(r.autoJoins == [phone] && r.joins == [phone.id] && r.link == link && c.pendingHome == nil)
+            }
         }
         test("retry by selecting phone in Wi-Fi menu") { r,c in
             r.failJoin = true; unplug(r,c); c.update(now: 10)
             precondition(r.joins == [phone.id] && r.link == .connected(home))
             r.failJoin = false; r.link = .connected(phone); c.update(now: 14)
             r.power = true; c.update(now: 15)
-            precondition(r.joins.last == home.id)
+            precondition(r.autoJoins == [phone] && c.pendingHome == home)
         }
         test("SSID unavailable or Wi-Fi disabled") { r,c in
             r.link = .unavailable; unplug(r,c)
@@ -287,30 +391,44 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             r.link = .off; r.power = false; c.update(now: 5); c.update(now: 6)
             precondition(r.joins.isEmpty)
         }
-        try test("resume and check overdue deadline") { r,c in
-            unplug(r,c)
-            let data = try JSONEncoder().encode(c.plan.trip)
+        try test("departure SSID stays in memory and an incomplete trip never resumes") { r,c in
+            r.power = false; c.update(now: 1)
+            let trip = c.plan.trip!
+            precondition(trip.original == home)
+            let data = try JSONEncoder().encode(trip)
+            let fields = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            precondition(fields["original"] == nil && fields["checkedAtThirty"] == nil)
             let decoded = try JSONDecoder().decode(Trip.self, from: data)
+            precondition(Controller(r, hotspot: phone, saved: decoded).plan.trip == nil)
+        }
+        try test("resume ignores legacy departure SSID and only scans on replug") { r,c in
+            unplug(r,c)
+            var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(c.plan.trip)) as! [String: Any]
+            legacy["original"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(home))
+            legacy["checkedAtThirty"] = false
+            let decoded = try JSONDecoder().decode(Trip.self, from: JSONSerialization.data(withJSONObject: legacy))
             let resumed = Controller(r, hotspot: phone, saved: decoded)
             resumed.update(now: 3700)
-            resumed.finishReturn(home, online: true, now: 3701)
-            precondition(r.joins == [phone.id,home.id] && resumed.plan.trip == nil)
+            precondition(r.scans.isEmpty && resumed.plan.trip?.original == nil)
+            r.power = true; resumed.update(now: 3701)
+            precondition(resumed.pendingHome == home && r.scans == [phone])
+            resumed.finishReturn(home, online: true)
+            precondition(r.joins == [phone.id] && resumed.plan.trip == nil)
         }
-        test("no original network") { r,c in
+        test("replug with no departure Wi-Fi") { r,c in
             r.link = .disconnected; unplug(r,c); r.power = true; c.update(now: 22)
-            precondition(r.joins == [phone.id] && r.checks.isEmpty)
+            precondition(r.joins == [phone.id] && r.scans == [phone] && c.pendingHome == home)
         }
         test("already tethered before unplug") { r,c in
             r.link = .connected(phone); unplug(r,c); r.power = true; c.update(now: 22)
-            precondition(r.joins.isEmpty && r.checks.isEmpty)
+            precondition(r.joins.isEmpty && r.scans == [phone] && c.pendingHome == home)
         }
-        test("power cycles keep first deadline") { r,c in
-            unplug(r,c); r.found = false
-            r.power = true; c.update(now: 101)
-            r.power = false; c.update(now: 202)
-            precondition(c.plan.trip?.deadline == 1801)
-            r.found = true; c.update(now: 1801)
-            precondition(r.joins == [phone.id,home.id])
+        test("launch while tethered on battery waits until external power") { r,_ in
+            let c = Controller(r, hotspot: phone)
+            r.link = .connected(phone); r.power = false; c.update(now: 1); c.update(now: 3000)
+            precondition(r.scans.isEmpty)
+            r.power = true; c.update(now: 3001)
+            precondition(r.scans == [phone] && c.pendingHome == home)
         }
         test("exact menu identifier, no prefix or lookalike SSID") { _,_ in
             precondition(WiFiMenu.matches("wifi-network-My Phone", id: phone.id))
@@ -322,19 +440,22 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
         test("pause while away") { r,c in
             unplug(r,c)
             c.enabled = { false }; r.power = true; c.update(now: 1801)
-            precondition(r.joins == [phone.id] && r.checks.isEmpty)
+            precondition(r.joins == [phone.id] && r.checks.isEmpty && r.scans.isEmpty)
         }
         test("unplug again during replug scan") { r,c in
             unplug(r,c)
+            var notes: [Note] = []
+            c.report = { notes.append($0) }
             r.power = true; r.onScan = { r.power = false }; c.update(now: 12); c.update(now: 15)
-            precondition(r.joins == [phone.id] && c.plan.trip?.deadline == 1801)
+            precondition(r.joins == [phone.id] && r.autoJoins.isEmpty && r.link == .connected(phone))
+            precondition(notes == [.check, .phone])
         }
         test("new Wi-Fi captured on next departure") { r,c in
             unplug(r,c)
             r.power = true; c.update(now: 10)
             r.link = .connected(other); r.power = false; c.update(now: 30); c.update(now: 31)
             r.power = true; c.update(now: 32)
-            precondition(r.joins == [phone.id,home.id,phone.id,other.id])
+            precondition(r.joins == [phone.id,phone.id] && r.autoJoins == [phone,phone] && c.pendingHome == home)
         }
         test("active work: battery lid close starts even without AC event") { r, _ in
             r.power = false
@@ -345,9 +466,9 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             c.update(now: 0)
             shut = true
             c.update(now: 3); c.update(now: 6)
-            precondition(r.joins == [phone.id] && c.plan.trip?.deadline == 1803)
+            precondition(r.joins == [phone.id] && c.plan.trip?.departed == 3)
             r.power = true; c.update(now: 8)
-            precondition(r.joins.last == home.id)
+            precondition(r.autoJoins == [phone] && c.pendingHome == home)
         }
         test("closing when idle and starting closed are not departures") { r, _ in
             r.power = false
@@ -391,11 +512,12 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             c.lid = { true }; c.update(now: 16)
             precondition(r.joins == [phone.id])
         }
-        test("late hook during unplug preserves original deadline and Wi-Fi") { r,c in
+        test("late hook during unplug retains Wi-Fi only for rollback") { r,c in
             c.workOnly = { true }
             unplug(r,c); r.link = .disconnected
+            r.beforeJoin = { precondition(c.plan.trip?.original == home) }
             c.working = { true }; c.update(now: 3)
-            precondition(r.joins == [phone.id] && c.plan.trip?.original == home && c.plan.trip?.deadline == 1801)
+            precondition(r.joins == [phone.id] && c.plan.trip?.original == nil && c.plan.trip?.departed == 1)
         }
         test("late hook after closing on battery is accepted only briefly") { r,_ in
             r.power = false
@@ -415,55 +537,56 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             c.working = { true }; c.update(now: 6)
             precondition(r.joins.isEmpty && !c.plan.waitingForWork)
         }
-        test("Wi-Fi verification failure restores hotspot once, preserving the deadline") { r,c in
-            var saved: Trip?
-            c.record = { saved = $0 }
+        test("Wi-Fi verification failure restores hotspot once without a timed retry") { r,c in
             unplug(r,c); r.power = true; c.update(now: 10)
-            precondition(saved?.original == home && c.pendingHome == home)
-            c.finishReturn(home, online: false, now: 21)
-            c.finishReturn(home, online: false, now: 22)
-            c.update(now: 100)
-            precondition(r.joins == [phone.id,home.id,phone.id] && saved?.deadline == 1801)
-            c.update(now: 1801); c.finishReturn(home, online: false, now: 1810)
-            c.update(now: 2800)
-            precondition(r.checks.count == 2 && r.joins.count == 5 && saved?.checkedAtThirty == true)
+            precondition(c.pendingHome == home)
+            c.finishReturn(home, online: false)
+            c.finishReturn(home, online: false)
+            c.update(now: 100); c.update(now: 1801); c.update(now: 2800)
+            precondition(r.scans == [phone] && r.joins == [phone.id,phone.id] && r.link == .connected(phone))
         }
-        test("verification crossing 30 minutes does not return again") { r,c in
-            unplug(r,c); r.power = true; c.update(now: 1799)
-            c.finishReturn(home, online: false, now: 1810); c.update(now: 1812)
-            precondition(r.checks.count == 1 && r.joins == [phone.id,home.id,phone.id])
+        test("disconnect during verification restores hotspot even if the probe returns late") { _,_ in
+            for tickFirst in [true,false] {
+                let r = FakeRadio(), c = Controller(r, hotspot: phone)
+                c.update(now: 0); unplug(r,c); r.power = true; c.update(now: 10)
+                precondition(c.pendingHome == home)
+                r.link = .disconnected
+                if tickFirst { c.update(now: 12) }
+                c.finishReturn(home, online: true)
+                precondition(r.joins == [phone.id,phone.id] && r.link == .connected(phone) && c.pendingHome == nil)
+            }
         }
         test("never override manual selection or a different security type after verification") { _,_ in
             for link in [Link.connected(other), .connected(WiFi(id: home.id, security: 0)), .off, .unavailable] {
                 let r = FakeRadio(), c = Controller(r, hotspot: phone)
-                c.update(now: 0); unplug(r,c); c.update(now: 1801)
+                c.update(now: 0); unplug(r,c); r.power = true; c.update(now: 1801)
                 r.link = link
-                c.finishReturn(home, online: false, now: 1807)
-                precondition(r.joins == [phone.id,home.id] && c.plan.trip == nil && c.pendingHome == nil)
+                c.finishReturn(home, online: false)
+                precondition(r.joins == [phone.id] && c.plan.trip == nil && c.pendingHome == nil)
             }
         }
         test("pause, new power state or change while awaiting internet cancels recovery") { _,_ in
             for stop in 0..<3 {
                 let r = FakeRadio(), c = Controller(r, hotspot: phone)
-                c.update(now: 0); unplug(r,c); c.update(now: 1801)
+                c.update(now: 0); unplug(r,c); r.power = true; c.update(now: 1801)
                 if stop == 0 { c.enabled = { false } }
-                if stop == 1 { r.power = true }
+                if stop == 1 { r.power = false }
                 if stop == 2 { r.link = .connected(other); c.update(now: 1802); r.link = .connected(home) }
-                c.finishReturn(home, online: false, now: 1807)
-                precondition(r.joins == [phone.id,home.id] && c.pendingHome == nil)
+                c.finishReturn(home, online: false)
+                precondition(r.joins == [phone.id] && c.pendingHome == nil)
             }
         }
         test("failed fallback cannot loop") { r,c in
-            unplug(r,c); c.update(now: 1801); r.failJoin = true
-            c.finishReturn(home, online: false, now: 1807)
+            unplug(r,c); r.power = true; c.update(now: 1801); r.failJoin = true
+            c.finishReturn(home, online: false)
             c.update(now: 1810); c.update(now: 2200)
-            precondition(c.plan.trip == nil && r.joins == [phone.id,home.id,phone.id])
+            precondition(c.plan.trip == nil && r.joins == [phone.id,phone.id])
         }
         test("a Wi-Fi change immediately before fallback prevents association") { r,c in
-            unplug(r,c); c.update(now: 1801)
+            unplug(r,c); r.power = true; c.update(now: 1801)
             r.beforeJoin = { r.link = .connected(other) }
-            c.finishReturn(home, online: false, now: 1807)
-            precondition(r.joins == [phone.id,home.id] && r.link == .connected(other))
+            c.finishReturn(home, online: false)
+            precondition(r.joins == [phone.id] && r.link == .connected(other))
         }
         test("a manual choice during late work signal wins over lid close") { r,c in
             c.workOnly = { true }; c.lid = { false }; c.update(now: 0)
@@ -471,12 +594,12 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             c.update(now: 2); c.update(now: 4)
             precondition(r.joins.isEmpty && c.plan.trip == nil)
         }
-        test("lost hotspot waits before rejoining and keeps deadline") { r,c in
+        test("lost hotspot waits before rejoining") { r,c in
             unplug(r,c); r.link = .disconnected
             c.update(now: 30); c.update(now: 32.9)
             precondition(r.joins.count == 1)
             c.update(now: 33); c.update(now: 36)
-            precondition(r.joins == [phone.id,phone.id] && c.plan.trip?.deadline == 1801)
+            precondition(r.joins == [phone.id,phone.id] && c.plan.trip?.departed == 1)
         }
         test("user changes network during disconnect") { r,c in
             unplug(r,c); r.link = .disconnected; c.update(now: 6)
@@ -504,8 +627,9 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             let c = Controller(r, hotspot: phone)
             r.power = false; c.working = { true }
             c.lid = { false }; c.update(now: 1)
+            r.failJoin = true
             r.link = .disconnected; c.lid = { true }; c.update(now: 4); c.update(now: 5)
-            precondition(c.plan.trip?.original == home)
+            precondition(r.checks == [home.id] && r.joins == [phone.id,home.id])
         }
         test("portal, redirection, server error and no reply are not success") { _,_ in
             let ok = Data("<HTML><BODY>Success</BODY></HTML>".utf8)

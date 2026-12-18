@@ -53,27 +53,27 @@ struct RemoteScreenPlan {
     mutating func next(_ s: Sample, now: TimeInterval) -> Step {
         if !s.enabled || s.closed == false {
             self = Self()
-            return .release(s.enabled ? "덮개를 닫으면 준비합니다." : "가상 화면 꺼짐")
+            return .release(s.enabled ? L("Prepared when the lid closes.") : L("Virtual display off"))
         }
-        guard s.closed == true, !s.suspended, s.owner else { return release("사용자 화면 대기 중") }
-        guard s.safeTemperature else { return release("발열로 가상 화면 중지") }
-        guard let battery = s.battery, (20...100).contains(battery) else { return release("배터리 상태로 가상 화면 중지") }
-        guard s.diskCompatible else { return release("DiskOUT 충돌 방지로 가상 화면 보류") }
-        guard s.supported else { return release("이 macOS에서 가상 화면을 지원하지 않습니다.") }
+        guard s.closed == true, !s.suspended, s.owner else { return release(L("Waiting for your session")) }
+        guard s.safeTemperature else { return release(L("Virtual display stopped due to heat")) }
+        guard let battery = s.battery, (20...100).contains(battery) else { return release(L("Virtual display stopped due to battery status")) }
+        guard s.diskCompatible else { return release(L("Virtual display on hold to avoid a conflict with DiskOUT")) }
+        guard s.supported else { return release(L("This macOS version does not support virtual displays.")) }
         guard s.displaysKnown else {
             // Never create a second display or tear down a working one on a transient query error.
             eligibleSince = nil
             return s.ownedID == nil ? .settle : .hold(lit: false, wake: false)
         }
-        guard !s.otherDisplay else { return release("이미 연결된 화면 사용 중") }
+        guard !s.otherDisplay else { return release(L("Using the connected display")) }
         // If another host supplies a remote desktop, drop only our own screen.
         if s.borrowedID != nil && (s.ownedID != nil || !s.poweredProtection) {
-            return release("이미 연결된 화면 사용 중")
+            return release(L("Using the connected display"))
         }
         guard let id = s.ownedID ?? s.borrowedID else {
             seenID = nil
             if eligibleSince == nil { eligibleSince = now }
-            if now < retryAfter { return .release("가상 화면 재시도 대기 중") }
+            if now < retryAfter { return .release(L("Waiting to retry the virtual display")) }
             // Let clamshell, monitor hot-plug and other virtual display providers settle.
             return now - (eligibleSince ?? now) >= 3 ? .create : .settle
         }
@@ -85,7 +85,7 @@ struct RemoteScreenPlan {
         }
         if !s.visible && now - foundAt >= 8 {
             failed(at: now)
-            return release("가상 화면 연결 확인 실패")
+            return release(L("Could not verify the virtual display connection"))
         }
         if s.visible && s.awake && s.main { failures = 0; retryAfter = 0 }
         // Never keep an unlocked desktop lit. Do not repeatedly wake a screen put to sleep by the user.

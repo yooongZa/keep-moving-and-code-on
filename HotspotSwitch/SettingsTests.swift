@@ -32,8 +32,10 @@ enum SettingsTests {
         app.setActivationPolicy(.accessory)
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--setup-previews" {
             renderSetup(to: CommandLine.arguments[2])
+            renderMenus(to: CommandLine.arguments[2])
             return
         }
+        checkGuide()
         check(LoginItem(.notRegistered) == .disabled)
         check(LoginItem(.enabled) == .enabled)
         check(LoginItem(.requiresApproval) == .needsApproval)
@@ -163,10 +165,8 @@ enum SettingsTests {
         check(!model.state.canStart && model.state.canConfigure)
         check(!model.state.canFinish && model.state.menuRemote == nil)
         check(model.state.menuNetwork == "핫스팟 사용 중")
-        state.trip = Trip(original: WiFi(id: Data("Test".utf8), security: 0), departed: 23, hotspot: phone)
-        check(state.returnHint.contains("충전기를 연결하거나"))
-        state.trip?.checkedAtThirty = true
-        check(state.returnHint.contains("다음에"))
+        check(state.returnHint.contains("충전기") && state.returnHint.contains("저장된 Wi-Fi"))
+        check(state.returnHint.contains("핫스팟") && !state.returnHint.contains("30분"))
         state.power = PowerSnapshot(hook: .integrated, service: "active", disabled: true, lidClosed: true,
                                    paused: false, active: 0, seconds: 65)
         check(state.powerTitle == "작업을 마치고 대기 중")
@@ -261,6 +261,60 @@ enum SettingsTests {
         }
     }
 
+    private static func checkGuide() {
+        var s = sample(tools: [])
+        s.missingProviders = [.claude, .antigravity, .gemini]
+        s.hookStatus = ["claude": "upgrade"]
+        var actions: [SettingsAction] = []
+        let model = SettingsModel(read: { s }, handle: { actions.append($0) })
+        let detected: Set<WorkProvider> = [.codex, .claude]
+        model.beginGuide(.firstRun, detected: detected)
+        check(model.guideStep == 1 && model.initialTools == detected)
+        check(model.guideRequests(detected) == nil)
+        model.guideNext()
+        check(model.guideStep == 2)
+        model.guideBack()
+        check(model.guideStep == 1)
+        model.guideNext()
+        model.guideNext()
+        model.guideNext()
+        check(model.guideStep == 3 && model.guideRequests(detected) == detected)
+        s.busy = true
+        model.refresh()
+        model.guideBack()
+        check(model.guideStep == 3 && model.guideRequests(detected) == nil)
+        s.busy = false
+        model.refresh()
+        model.recordGuideResult(requested: detected, failed: [.claude], ready: true)
+        check(model.guideStep == 3 && model.guideConnected == [.codex])
+        check(model.guideRequests(detected) == [.claude])
+        model.recordGuideResult(requested: [.claude], failed: [], ready: true)
+        model.guideBack()
+        check(model.guideStep == 4 && model.guideConnected == detected && model.guideFailed.isEmpty)
+        check(model.guideRequests(detected) == nil)
+        model.showWelcome = false
+        model.beginGuide(.review)
+        check(model.reviewingGuide && model.guideConnected == [.codex] && model.initialTools == [.codex])
+        for step in 1...4 {
+            check(model.guideStep == step && model.guideRequests(detected) == nil)
+            model.guideNext()
+        }
+        model.guideBack()
+        check(model.guideStep == 3 && actions.isEmpty)
+        model.showWelcome = false
+        model.beginGuide(.migration)
+        model.guideBack()
+        check(model.upgrading && model.guideStep == 3 && model.initialTools == [.claude])
+        model.showWelcome = false
+        model.beginGuide(.firstRun)
+        model.guideNext()
+        model.guideNext()
+        model.recordGuideResult(requested: [], failed: [], ready: false)
+        check(model.guideStep == 3 && model.guideRequests([]) == [])
+        model.recordGuideResult(requested: [], failed: [], ready: true)
+        check(model.guideStep == 4 && model.guideConnected.isEmpty && actions.isEmpty)
+    }
+
     private static func renderSetup(to path: String) {
         NSApp.finishLaunching()
         var s = sample(tools: [])
@@ -271,7 +325,7 @@ enum SettingsTests {
         s.loginItem = .enabled
         s.missingProviders = [.antigravity, .gemini]
         let model = SettingsModel(read: { s }, handle: { _ in preconditionFailure() })
-        let lang = AppLanguage.isKorean ? "ko" : "en"
+        let lang = AppLanguage.current.rawValue
         func capture<V: View>(_ view: V, _ name: String, size: NSSize? = nil) {
             let controller = NSHostingController(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
             let win = NSWindow(contentViewController: controller)
@@ -288,10 +342,27 @@ enum SettingsTests {
             try! rep.representation(using: .png, properties: [:])!.write(to: url)
             win.close()
         }
-        capture(WelcomeView(model: model, selected: [.codex, .claude]), "welcome")
-        model.upgrading = true
-        capture(WelcomeView(model: model, selected: [.codex, .claude]), "upgrade")
-        model.upgrading = false
+        let tools: Set<WorkProvider> = [.codex, .claude]
+        model.beginGuide(.firstRun, detected: tools)
+        capture(WelcomeView(model: model, selected: tools), "welcome")
+        model.guideNext()
+        capture(WelcomeView(model: model, selected: tools), "guide-2")
+        model.guideNext()
+        capture(WelcomeView(model: model, selected: tools), "guide-3")
+        s.power.checks = ["codex": "verified"]
+        model.refresh()
+        model.recordGuideResult(requested: tools, failed: [], ready: true)
+        capture(WelcomeView(model: model, selected: tools), "guide-4")
+        model.showWelcome = false
+        model.beginGuide(.firstRun)
+        model.guideNext()
+        model.guideNext()
+        model.recordGuideResult(requested: [], failed: [], ready: true)
+        capture(WelcomeView(model: model, selected: []), "guide-manual")
+        model.showWelcome = false
+        model.beginGuide(.migration)
+        capture(WelcomeView(model: model, selected: tools), "upgrade")
+        model.showWelcome = false
         s.power.checks = ["claude": "verified", "codex": "started"]
         model.refresh()
         capture(SettingsContent(model: model), "work", size: NSSize(width: 468, height: 494))
@@ -306,7 +377,7 @@ enum SettingsTests {
         model.refresh()
         capture(SettingsContent(model: model), "saved", size: NSSize(width: 468, height: 468))
         check(s.connectedToPhone && s.candidate == nil)
-        check(s.networkTitle == (AppLanguage.isKorean ? "핫스팟 사용 중" : "Using hotspot"))
+        check(s.networkTitle == L("Using hotspot"))
         print("Setup and registered-hotspot previews passed for " + lang)
     }
 

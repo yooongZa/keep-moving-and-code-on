@@ -455,9 +455,13 @@ class WorkModes(unittest.TestCase):
 ROOT = SERVICE = Path(__file__).parent
 lid_closed = lambda: True
 send = lambda enabled: True
-time.time = time.monotonic
+time.time = lambda: time.clock_gettime(time.CLOCK_MONOTONIC)
 """ + marker))
-        clock = guard.time.monotonic
+        # macOS Python 3.9 starts monotonic() at a different epoch per process.
+        # The deadline shared with the worker must use the same system clock.
+        def clock():
+            return guard.time.clock_gettime(guard.time.CLOCK_MONOTONIC)
+
         self.now = clock()
         deadline = self.now + 2
         with guard.locked() as state:
@@ -493,6 +497,12 @@ time.time = time.monotonic
                 self.assertEqual(guard.ensure_worker.call_count, int(expected))
                 self.assertEqual(self.state(), before)
                 self.assertFalse(self.signals)
+
+    def test_hook_settings_message(self):
+        for locale, expected in [('ko_KR', '확인해'), ('ja_JP.UTF-8', '確認して'), ('zh_CN', '设置'),
+                                 ('zh_TW.UTF-8', '設定'), ('zh_HK', '設定'), ('zh-Hans-HK', '设置'),
+                                 ('en_US', 'Check'), ('C', 'Check')]:
+            self.assertIn(expected, guard.settings_message(locale))
 
     def test_standalone_cli(self):
         # Redirect the child before running any CLI command, including hooks.

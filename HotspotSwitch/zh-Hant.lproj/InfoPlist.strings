@@ -1,0 +1,3 @@
+"NSLocalNetworkUsageDescription" = "顯示 QR Code 期間，連接到同一個 Wi-Fi 網路的 iPhone 可從這部 Mac 下載熱點捷徑和設定指南。";
+"NSLocationUsageDescription" = "App 會讀取 Wi-Fi 名稱，以辨識熱點並尋找附近已儲存的網路，不會收集位置座標。";
+"NSLocationWhenInUseUsageDescription" = "App 會讀取 Wi-Fi 名稱，以辨識熱點並尋找附近已儲存的網路，不會收集位置座標。";

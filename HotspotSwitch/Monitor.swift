@@ -18,7 +18,7 @@ enum Store {
         if let t {
             do {
                 try JSONEncoder().encode(t).write(to: tripURL, options: .atomic)
-            } catch { log(L("복귀할 Wi-Fi 정보를 저장하지 못했습니다.", "Couldn’t save the previous Wi-Fi network.")) }
+            } catch { log(L("Couldn’t save the switching state.")) }
         } else if FileManager.default.fileExists(atPath: tripURL.path) {
             try? FileManager.default.removeItem(at: tripURL)
         }
@@ -61,7 +61,11 @@ final class Monitor {
         registered = target
         let trip = Store.read()
         controller = Controller(MacWiFi(), hotspot: target, saved: trip)
-        if trip != nil && controller.plan.trip == nil { worker.async { Store.save(nil) } }
+        // Rewrite legacy trips without the departure SSID or old timer fields.
+        if trip != nil {
+            let sanitized = controller.plan.trip
+            worker.async { Store.save(sanitized) }
+        }
         UserDefaults.standard.register(defaults: [Monitor.workKey: true])
         controller.record = { Store.save($0) }
         controller.report = { [weak self] note in self?.receive(note) }
@@ -162,8 +166,11 @@ final class Monitor {
     private func stillChecking(_ network: WiFi, _ version: Int) -> Bool {
         guard canSwitch, version == revision else { return false }
         guard controller.radio.link.network == network else {
-            controller.cancelReturn()
-            receive(.lost)
+            if controller.pendingHome == network {
+                controller.finishReturn(network, online: false)
+            } else {
+                receive(.lost)
+            }
             return false
         }
         return true

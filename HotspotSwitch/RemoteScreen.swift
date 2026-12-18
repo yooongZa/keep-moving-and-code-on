@@ -142,32 +142,32 @@ final class RemoteScreen: NSObject {
             setStatus(reason)
         case .settle:
             releaseLight()
-            setStatus(L("화면 연결 확인 중", "Checking display connection"))
+            setStatus(L("Checking display connection"))
         case .create:
             guard screen == nil else { return }
             // Read the full topology once more in case another app supplied a screen.
             guard case .create = plan.next(sample(), now: now) else { return }
             guard let created = HSVirtualScreen.make() else {
                 plan.failed(at: now)
-                setStatus(L("가상 화면을 만들지 못했습니다.", "Couldn’t create the virtual display."))
+                setStatus(L("Couldn’t create the virtual display."))
                 return
             }
             screen = created
-            setStatus(L("가상 화면 연결 중", "Connecting virtual display"))
+            setStatus(L("Connecting virtual display"))
         case let .hold(lit, wake):
             guard screen != nil || input.borrowedID != nil else { releaseLight(); return }
             if now >= pulseUntil || !lit { light.endPulse() }
             let ok = light.keepLit(lit)
             if wake {
                 pulseUntil = now + 4
-                if !light.wakeOnce() { setStatus(L("가상 화면을 깨우지 못했습니다.", "Couldn’t wake the virtual display.")); return }
+                if !light.wakeOnce() { setStatus(L("Couldn’t wake the virtual display.")); return }
             }
-            if !input.displaysKnown || !input.visible { setStatus(L("가상 화면 연결 확인 중", "Checking the virtual display")) }
-            else if !ok { setStatus(L("가상 화면 절전 방지 실패", "Couldn’t keep the virtual display awake")) }
-            else if !input.main { setStatus(L("가상 화면 연결됨 · 주 화면 전환 대기", "Virtual display connected · Waiting to switch")) }
-            else if !input.awake { setStatus(L("가상 화면 절전 중", "Virtual display asleep")) }
-            else if input.borrowedID != nil { setStatus(lit ? L("연결된 가상 화면 · 잠금 화면 유지 중", "Virtual display connected · Screen locked") : L("연결된 가상 화면 사용 중", "Using connected virtual display")) }
-            else { setStatus(lit ? L("1600 × 1000 · 잠금 화면 유지 중", "1600 × 1000 · Screen locked") : L("1600 × 1000 · 원격 화면 준비됨", "1600 × 1000 · Ready for remote access")) }
+            if !input.displaysKnown || !input.visible { setStatus(L("Checking the virtual display")) }
+            else if !ok { setStatus(L("Couldn’t keep the virtual display awake")) }
+            else if !input.main { setStatus(L("Virtual display connected · Waiting to switch")) }
+            else if !input.awake { setStatus(L("Virtual display asleep")) }
+            else if input.borrowedID != nil { setStatus(lit ? L("Virtual display connected · Screen locked") : L("Using connected virtual display")) }
+            else { setStatus(lit ? L("1600 × 1000 · Screen locked") : L("1600 × 1000 · Ready for remote access")) }
         }
     }
 }

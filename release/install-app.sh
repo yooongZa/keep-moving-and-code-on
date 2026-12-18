@@ -75,8 +75,11 @@ verify "$next"
 [ "$(field "$next" CFBundleVersion)" = "$build" ]
 [ -x "$next/Contents/MacOS/KEEP MOVING AND CODE ON" ]
 [ -x "$next/Contents/Resources/Python/bin/python3" ]
-for language in en ko; do
-    [ -r "$next/Contents/Resources/$language.lproj/InfoPlist.strings" ] || exit 1
+for language in en ko ja zh-Hans zh-Hant; do
+    for file in InfoPlist.strings Messages.json; do
+        resource="$next/Contents/Resources/$language.lproj/$file"
+        [ -f "$resource" ] && [ -r "$resource" ] && [ -s "$resource" ] || exit 1
+    done
 done
 check_prior() {
     [ "$(identity "$1")" = "$oldID" ] || exit 1
