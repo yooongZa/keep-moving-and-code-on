@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/en/">LIMOD setup and usage guide</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="SECURITY.md">Security</a>
+  <a href="#permissions">Installation and permissions</a> · <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/en/">User guide</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
@@ -25,17 +25,33 @@ Version 3.2 supports English, Korean, Japanese, Simplified Chinese and Tradition
 
 With the lid open, automatic detection follows your Mac’s sleep settings. Close the lid during a task and the power service requests that your Mac stay awake. After the last task ends with the lid closed, the default wait is 20 minutes. Opening the lid cancels the wait. **Manual timers also apply with the lid open.** Keeping the Mac awake on external power without a task and creating a virtual display are separate options.
 
-## Build and install
+<a id="permissions"></a>
 
-Local builds target Apple silicon MacBooks running macOS 14 or later. The release build targets macOS 26 or later. Lid sensors and virtual displays depend on the model and macOS version. Test on your Mac before relying on remote access.
+## Installation and permissions
 
-Finish tasks and timers, open the lid and quit the app. Download the `.pkg` from [GitHub Releases](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) and run it. macOS may ask for administrator authorization to install the app and power service.
+The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
-Open the app from Applications. The four-step guide covers working on the move, using a timer, connecting tools and checking task detection. You can also open iPhone hotspot settings in the last step. To review the guide without changing your settings, choose **Settings → Version → Show Guide Again**.
+1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
+2. If macOS asks for administrator approval, confirm in the installer. The app includes a background power service shared by all accounts on this Mac. It temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
+3. Open the app from Applications. To try a timer first, deselect all tools and choose “Use timers”. Set the duration in the menu bar. You can leave tool connections and hotspot setup for later.
 
-Version 3.2 checks Codex hook approvals, recovers ongoing Codex tasks and guides you through verifying task detection in each connected tool.
+### Optional features
+
+| Feature | What to allow and why |
+| --- | --- |
+| [Automatic task detection](#verify-task-detection) | The app adds commands called hooks to your selected tools so they can report task starts and finishes. Review and trust only this app’s commands in Codex. Claude Code and Antigravity register automatically. |
+| Start at login | Selected by default during setup. Clear it if you prefer to open the app yourself. |
+| [iPhone hotspot](#remember-one-iphone) | Location Services lets the app read Wi-Fi names to identify your hotspot. It doesn’t collect coordinates. macOS manages Wi-Fi passwords. |
+| QR code setup | Choose “Show QR Code” to share the guide and shortcut with your iPhone over the same Wi-Fi for up to five minutes. “Set Up Manually” skips Local Network access. |
+| Use the Mac Wi-Fi menu | This option is off by default. Accessibility access allows control of your Mac. The app uses it to select a network from the Wi-Fi menu. |
+
+Task detection runs on your Mac. With Codex connected, the app checks recent local history to recover ongoing tasks. Its task state excludes your prompts and replies. [What the app stores](SECURITY.md)
+
+You can change Location Services, Local Network and Accessibility access in System Settings → Privacy & Security on your Mac. To revisit the guide in the app, choose Settings → Version → Show Guide Again.
 
 ### Build from source
+
+Local builds support Apple silicon MacBooks running macOS 14 or later. Lid sensors and virtual displays depend on the model and macOS version. Test on your Mac before relying on remote access.
 
 1. Install Xcode with its command line tools. Run this command in the source directory.
 
@@ -82,7 +98,7 @@ If you plug the charger back in while using the registered hotspot, the app look
 
 ### Turn on Personal Hotspot when your iPhone disconnects from Wi-Fi (optional)
 
-On your Mac, open **Settings → Hotspot → Set up iPhone automation** and select your iOS version. If a QR code is available, connect your iPhone to the same Wi-Fi, then scan the code. To switch languages, use **Language** at the top of the guide. Open the file in Safari Downloads to add the shortcut. If you already added it, go straight to the steps below.
+On your Mac, open **Settings → Hotspot → Set up iPhone automation** and select your iOS version. Connect your iPhone to the same Wi-Fi, choose “Show QR Code” on the Mac and scan the code. To switch languages, use **Language** at the top of the guide. Open the file in Safari Downloads to add the shortcut. If you already added it, go straight to the steps below.
 
 - **iOS 27 or later** adds shared shortcuts with automation turned off. In Shortcuts, touch and hold **HotspotSwitch Wi-Fi**, then tap **Edit**. Tap the blue arrow (›) next to **Is Disconnected**. Turn on the first two switches (**Run After Connection Interruption** and **Is Active**). Turn off **Confirm Before Run**. Check that “Automation is turned off” has disappeared.
 - **iOS 26 or earlier** requires a separate automation. In Shortcuts, choose **Automation → + → Wi-Fi → Any Network → Is Disconnected → Run Immediately → Next**, then select **HotspotSwitch On**.

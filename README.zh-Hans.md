@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/zh-hans/">LIMOD 安装与使用指南</a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="SECURITY.md">安全说明</a>
+  <a href="#permissions">安装与权限说明</a> · <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/zh-hans/">使用指南</a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="SECURITY.md">安全说明</a>
 </p>
 
 这款免费的 macOS 菜单栏 App 可以让 MacBook 在合盖后继续运行本地任务。你可以设置计时器，也可以连接 Codex、Claude Code、Antigravity 或 Gemini CLI。外出时，还可以让 Mac 自动切换到 iPhone 热点。
@@ -23,17 +23,33 @@
 
 打开屏幕盖时，自动检测功能会遵循 Mac 的睡眠设置。如果在任务运行期间合盖，电源服务会请求 Mac 保持唤醒。若最后一个任务结束时仍处于合盖状态，Mac 默认再保持唤醒 20 分钟。打开屏幕盖会取消这段等待。**手动计时器在开盖时也生效。** 即使没有任务，也可以让 Mac 在接通电源时保持唤醒。此功能和虚拟显示器可以分别设置。
 
-## 构建和安装
+<a id="permissions"></a>
 
-本地构建的 App 适用于运行 macOS 14 或更高版本的 Apple 芯片 MacBook。发行版要求 macOS 26 或更高版本。合盖传感器和虚拟显示器的支持情况取决于机型和 macOS 版本。使用远程访问前，请先在自己的 Mac 上测试。
+## 安装与权限说明
 
-请先完成任务、停止计时器，打开屏幕盖并退出 App。从 [GitHub Releases](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) 下载并运行 `.pkg` 文件。安装 App 和电源服务时，macOS 可能会要求管理员授权。
+如果你的 MacBook 搭载 Apple 芯片且运行 macOS 26 或更高版本，请下载[最新安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
-从“应用程序”文件夹首次打开 App 时，指南会分四步介绍如何在移动中继续工作、使用计时器、连接工具和验证任务检测功能。最后一步还可以打开 iPhone 热点设置。选择**设置 → 版本 → 再次查看指南**，即可在保留当前设置的情况下重看指南。
+1. 打开 MacBook 屏幕，再打开下载的 `.pkg` 文件。如果是更新，请先完成任务、停止计时器并退出旧版 App。
+2. 安装程序会一并安装 App 和电源服务。如果 macOS 要求管理员认证，请在安装窗口完成认证。这台 Mac 上的所有账户共用电源服务。服务仅在需要时临时调整睡眠设置，之后只还原它改动过的设置。屏幕锁定仍然有效。
+3. 从“应用程序”打开 App。如果只想使用计时器，请取消选择所有工具，然后点按“使用计时器”。无需连接工具或设置热点，即可从菜单栏使用计时器。
 
-3.2 版会检查 Codex 钩子的批准状态，恢复对进行中 Codex 任务的跟踪，并逐一引导你验证各工具能否正常发送任务开始和结束信号。
+### 可选功能设置
+
+| 功能 | 需要的设置与原因 |
+| --- | --- |
+| [自动检测任务](#验证任务检测) | App 在所选工具中注册报告任务开始和结束的命令（钩子）。在 Codex 中，请核对并仅批准此 App 的命令。Claude Code 和 Antigravity 会自动注册。 |
+| 登录时打开 | 默认情况下，登录 Mac 时 App 会自动出现在菜单栏。想自己打开 App，请在初次设置时取消勾选这一项。 |
+| [连接 iPhone 个人热点](#记住一台-iphone-的热点) | 定位服务 — App 读取 Wi-Fi 名称，以识别你的热点和附近已保存的网络。App 不收集位置坐标。Wi-Fi 密码由 macOS 管理。 |
+| 扫码设置 | 本地网络 — 点按“显示二维码”后，连接同一 Wi-Fi 的 iPhone 可在 5 分钟内获取指南和快捷指令。选择“手动设置”就不需要这项权限。 |
+| 使用 Mac 的 Wi-Fi 菜单 | 辅助功能 — App 可以在 Wi-Fi 菜单中为你选择网络。由于这项权限允许 App 控制 Mac，该功能默认关闭。 |
+
+App 在这台 Mac 上检测任务，任务状态中不保存提问和回答的内容。启用 Codex 检测后，App 会查看近期记录，以恢复对进行中任务的跟踪。[查看保存的信息](SECURITY.md)
+
+在 Mac 的“系统设置 → 隐私与安全性”中，你可以随时更改定位服务、本地网络和辅助功能的权限。在“设置 → 版本 → 再次查看指南”中可以重看指南，现有设置会保留。
 
 ### 从源代码构建
+
+本地构建的 App 适用于运行 macOS 14 或更高版本的 Apple 芯片 MacBook。合盖传感器和虚拟显示器的支持情况取决于机型和 macOS 版本。使用远程访问前，请先在自己的 Mac 上测试。
 
 1. 安装 Xcode 和命令行工具。在源代码目录中运行以下命令。
 
@@ -80,7 +96,7 @@ App 连续两小时未收到与任务匹配的信号后，会停止跟踪该任�
 
 ### iPhone 断开 Wi-Fi 时自动打开个人热点（可选）
 
-在 Mac 上打开**设置 → 热点 → 设置 iPhone 自动化**，选择 iOS 版本。如果可以显示二维码，请让 iPhone 和 Mac 连接同一个 Wi-Fi，然后用 iPhone 扫码。可通过页面上的**语言**选项手动切换。请在 Safari 浏览器的下载列表中打开文件并添加快捷指令。已添加的用户可以直接按以下步骤操作。
+在 Mac 上打开**设置 → 热点 → 设置 iPhone 自动化**，选择 iOS 版本。请让 iPhone 和 Mac 连接同一个 Wi-Fi，点按“显示二维码”，然后用 iPhone 扫码。可通过页面上的**语言**选项手动切换。请在 Safari 浏览器的下载列表中打开文件并添加快捷指令。已添加的用户可以直接按以下步骤操作。
 
 - **iOS 27 或更高版本**默认关闭通过共享添加的自动化。在“快捷指令”中按住 **HotspotSwitch Wi-Fi**，轻点**编辑**。轻点**断开连接**右侧的蓝色箭头（›），打开前两个开关**连接中断后运行**和**活跃状态**，关闭**运行前确认**。确认“自动化已关闭”提示已消失。
 - **iOS 26 或更早版本**需要单独创建自动化。在“快捷指令”中依次选择**自动化 → + → Wi-Fi → 任何网络 → 断开连接 → 立即运行 → 下一步**，然后选择 **HotspotSwitch On**。

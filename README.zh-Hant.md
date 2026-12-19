@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a><br>
-  <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/zh-hant/">LIMOD 安裝與使用指南</a> · <a href="CONTRIBUTING.md">參與開發</a> · <a href="SECURITY.md">安全性</a>
+  <a href="#permissions">安裝與權限說明</a> · <a href="https://lazinessisthemotherof.dev/products/keep-moving-and-code-on/zh-hant/">使用指南</a> · <a href="CONTRIBUTING.md">參與開發</a> · <a href="SECURITY.md">安全性</a>
 </p>
 
 這款免費的 macOS 選單列 App 可讓 MacBook 在闔上螢幕後繼續執行本機任務。你可以手動設定計時器，或連接 Codex、Claude Code、Antigravity 和 Gemini CLI。若有需要，也能讓 Mac 在你出門時自動切換到 iPhone 的個人熱點。
@@ -23,17 +23,33 @@
 
 螢幕打開時，自動偵測功能會沿用 Mac 的睡眠設定。若你在執行任務時闔上螢幕，電源服務會要求 Mac 保持喚醒。若螢幕仍闔著，最後一個任務結束後，Mac 預設會再保持喚醒 20 分鐘。打開螢幕即可取消這段等候時間。**手動設定的計時器在螢幕打開時也會生效。** 你還能分別設定是否要在接上電源但沒有任務時保持喚醒，以及是否要建立虛擬顯示器。
 
-## 建置與安裝
+<a id="permissions"></a>
 
-本機建置版本適用於搭載 Apple 晶片且執行 macOS 14 或以上版本的 MacBook。發行版本需要 macOS 26 或以上版本。螢幕開闔感測器與虛擬顯示器的支援情況取決於機型及 macOS 版本。使用遠端連線工作前，請先在自己的 Mac 上測試。
+## 安裝與權限說明
 
-請先完成任務、停止計時器，打開螢幕並結束 App。從 [GitHub Releases](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) 下載並執行 `.pkg` 檔案。安裝 App 和電源服務時，macOS 可能會要求管理員授權。
+如果你的 MacBook 搭載 Apple 晶片且執行 macOS 26 或以上版本，請下載[最新版安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
-第一次從「應用程式」打開 App 時，指南會分四步介紹如何在移動時繼續工作、使用計時器、連接工具及確認任務偵測功能。最後一步也能打開 iPhone 個人熱點設定。選取「**設定 → 版本 → 再次查看指南**」，即可保留目前設定並重看指南。
+1. 打開 MacBook 螢幕，再打開下載的 `.pkg` 檔案。若要更新，請先完成任務、停止計時器並結束舊版 App。
+2. 安裝程式會一併安裝 App 和電源服務。若 macOS 要求管理者認證，請在安裝視窗完成認證。這台 Mac 上的所有帳號共用電源服務。服務只在需要時暫時調整睡眠設定，之後只還原它變更的設定。螢幕鎖定仍然有效。
+3. 從「應用程式」打開 App。如果只想使用計時器，請取消選取所有工具，再按一下「使用計時器」。無須連接工具或設定熱點，即可從選單列使用計時器。
 
-3.2 版會檢查 Codex 掛鉤的核准狀態，恢復追蹤進行中的 Codex 任務，並逐一引導你確認各工具能否正常傳送任務開始和結束的訊號。
+### 選用功能設定
+
+| 功能 | 需要的設定與原因 |
+| --- | --- |
+| [自動偵測任務](#確認任務偵測狀態) | App 會在選取的工具中註冊回報任務開始與結束的指令（掛鉤）。在 Codex 中，請核對並只核准這個 App 的指令。Claude Code 與 Antigravity 會自動註冊。 |
+| 登入時打開 | 依照預設，登入 Mac 時 App 會自動出現在選單列。若想自行打開 App，請在初次設定時取消勾選這一項。 |
+| [連接 iPhone 個人熱點](#記住一部-iphone) | 定位服務 — App 會讀取 Wi-Fi 名稱，辨識你的熱點和附近已儲存的網路。App 不會收集位置座標。Wi-Fi 密碼由 macOS 管理。 |
+| 掃描 QR Code 設定 | 區域網路 — 按一下「顯示 QR Code」後，連接相同 Wi-Fi 的 iPhone 可在 5 分鐘內取得指南與捷徑。選擇「手動設定」就不需要這項權限。 |
+| 使用 Mac 的 Wi-Fi 選單 | 輔助使用 — App 可在 Wi-Fi 選單中為你選擇網路。由於這項權限允許 App 控制 Mac，此功能預設為關閉。 |
+
+App 在這台 Mac 上偵測任務，任務狀態中不會儲存提問和回答的內容。啟用 Codex 偵測後，App 會查看近期記錄，以恢復追蹤進行中的任務。[查看儲存的資訊](SECURITY.md)
+
+在 Mac 的「系統設定 → 隱私權與安全性」中，你可以隨時更改定位服務、區域網路及輔助使用的權限。在「設定 → 版本 → 再次查看指南」中可以重新查看指南，現有設定會保留。
 
 ### 從原始碼建置
+
+本機建置版本適用於搭載 Apple 晶片且執行 macOS 14 或以上版本的 MacBook。螢幕開闔感測器與虛擬顯示器的支援情況取決於機型及 macOS 版本。使用遠端連線工作前，請先在自己的 Mac 上測試。
 
 1. 安裝 Xcode 和指令列工具。在原始碼目錄中執行以下指令。
 
@@ -80,7 +96,7 @@
 
 ### 讓 iPhone 在 Wi-Fi 中斷連線時開啟個人熱點（選用）
 
-在 Mac 上打開「**設定 → 熱點 → 設定 iPhone 自動化操作**」，選取你的 iOS 版本。若有 QR Code，請將 iPhone 連接到與 Mac 相同的 Wi-Fi，再掃描 QR Code。你可以在設定指南的「**語言**」選單中切換語言。從 Safari 的下載項目打開檔案，加入捷徑。若已加入捷徑，請直接依照下列步驟操作。
+在 Mac 上打開「**設定 → 熱點 → 設定 iPhone 自動化操作**」，選取你的 iOS 版本。請將 iPhone 連接到與 Mac 相同的 Wi-Fi，按一下「顯示 QR Code」，再用 iPhone 掃描 QR Code。你可以在設定指南的「**語言**」選單中切換語言。從 Safari 的下載項目打開檔案，加入捷徑。若已加入捷徑，請直接依照下列步驟操作。
 
 - **iOS 27 或以上版本**會預設關閉共享捷徑中的自動化。在「捷徑」中按住 **HotspotSwitch Wi-Fi**，點一下「**編輯**」，再點一下「**已中斷連接**」右側的藍色箭頭（›）。開啟前兩個開關「**在連接中斷後執行**」和「**已啟用**」，關閉「**執行前確認**」。確認「已關閉自動化」提示已消失。
 - **iOS 26 或之前版本**需要另外建立自動化操作。在「捷徑」中依序選取「**自動化操作 → ＋ → Wi-Fi → 任何網路 → 已中斷連接 → 立即執行 → 下一步**」，再選取 **HotspotSwitch On**。
