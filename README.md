@@ -16,7 +16,7 @@
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
-- **Automatic hotspot switching** — When you take your iPhone and MacBook with you, both typically leave Wi-Fi range around the same time. With a Shortcuts automation set up on your iPhone, losing Wi-Fi triggers Personal Hotspot. With Auto-join on the move enabled, the Mac app tries to connect to that hotspot.
+- **Automatic hotspot switching** — Set up an iPhone Shortcuts automation to turn on Personal Hotspot when your iPhone loses Wi-Fi. With Auto-join on the move enabled, your Mac tries to connect to that hotspot when you unplug it or close the lid on battery power. By default, it only tries during a detected task or manual timer. [Set up your hotspot](#remember-one-iphone)
 - **Apple notarization** — The [3.1.1 build 26 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
 Version 3.1.1 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.1.1.md)
