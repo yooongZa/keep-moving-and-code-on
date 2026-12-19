@@ -16,7 +16,7 @@
 这款免费的 macOS 菜单栏 App 可以让 MacBook 在合盖后继续运行本地任务。你可以设置计时器，也可以连接 Codex、Claude Code、Antigravity 或 Gemini CLI。外出时，还可以让 Mac 自动切换到 iPhone 热点。
 
 - **合盖时的过热和电池保护** — 当电池电量低于 20%、无法读取电量，或 macOS 报告热状态为 `serious` 或 `critical` 时，App 会允许 Mac 进入睡眠。
-- **自动切换到热点** — 带着连接到同一 Wi-Fi 的 iPhone 和 MacBook 出门时，两台设备通常会在差不多的时间离开 Wi-Fi 覆盖范围。在 iPhone 的“快捷指令”中设置自动化后，Wi-Fi 一断开，iPhone 就会打开个人热点。在 MacBook 上开启“移动时自动加入”后，App 会尝试连接已保存的 iPhone 热点。
+- **自动切换到热点** — 在 iPhone 的“快捷指令”中设置自动化后，iPhone 断开 Wi-Fi 时会自动打开个人热点。在 MacBook 上开启“移动时自动加入”后，拔掉充电器或在电池供电时合上屏幕，MacBook 就会尝试连接已保存的 iPhone 热点。默认情况下，只有在检测到任务正在运行或手动计时器正在计时时，App 才会尝试连接。[设置方法](#记住一台-iphone-的热点)
 - **已通过 Apple 公证** — [3.1.1 版（构建号 26）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
 
 3.1.1 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.1.1.md)
