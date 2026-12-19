@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-ko.svg" width="192" alt="Mac용 다운로드 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1.1/KEEP-MOVING-AND-CODE-ON-3.1.1-26.pkg"><img src="docs/images/download-ko.svg" width="192" alt="Mac용 다운로드 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@ MacBook을 닫고 이동할 때 작업을 이어 가도록 돕는 무료 메뉴 
 
 - **덮개를 닫았을 때 발열·배터리 보호** — 배터리 잔량이 20% 미만이거나 잔량을 읽을 수 없으면 앱이 잠자기 방지를 해제합니다. macOS가 발열 상태를 심각(`serious`) 또는 위험(`critical`)으로 보고할 때도 해제합니다.
 - **핫스팟 자동 전환** — 같은 Wi-Fi에 연결된 iPhone과 MacBook을 함께 들고 나가면 두 기기는 비슷한 시점에 Wi-Fi 범위를 벗어납니다. iPhone에 단축어 자동화를 설정해 두면 Wi-Fi 연결이 끊기는 순간 개인용 핫스팟이 켜집니다. MacBook에서 ‘이동 시 자동 연결’을 켜 두면 앱이 등록한 iPhone 핫스팟에 연결을 시도합니다.
-- **Apple 공증 완료** — [3.1 빌드 25 설치 파일(`.pkg`)](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1)은 Developer ID로 서명했으며 Apple 공증을 받았습니다.
+- **Apple 공증 완료** — [3.1.1 빌드 26 설치 파일(`.pkg`)](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1)은 Developer ID로 서명했으며 Apple 공증을 받았습니다.
 
-3.1 버전은 한국어, 영어, 일본어, 중국어 간체·번체를 지원합니다. Mac에서는 macOS에서 이 앱에 지정한 언어로 표시합니다. QR 코드를 스캔하면 iPhone 브라우저의 언어 설정에 맞춰 안내 페이지가 열립니다. [릴리즈 노트](docs/releases/3.1.md)
+3.1.1 버전은 한국어, 영어, 일본어, 중국어 간체·번체를 지원합니다. Mac에서는 macOS에서 이 앱에 지정한 언어로 표시합니다. QR 코드를 스캔하면 iPhone 브라우저의 언어 설정에 맞춰 안내 페이지가 열립니다. [릴리즈 노트](docs/releases/3.1.1.md)
 
 덮개를 열어 두면 자동 감지 중에도 Mac의 잠자기 설정을 따릅니다. 작업 중에 덮개를 닫으면 전원 서비스가 잠자기를 막습니다. 덮개가 닫힌 상태에서 마지막 작업이 끝나면 기본 20분 더 기다립니다. 덮개를 열면 대기를 끝냅니다. **수동 타이머는 덮개가 열려 있어도 작동합니다.** 전원 연결 중 작업 없이 깨어 있기와 가상 화면은 따로 켤 수 있습니다.
 

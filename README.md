@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1.1/KEEP-MOVING-AND-CODE-ON-3.1.1-26.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@ A free macOS menu bar app for keeping local tasks running when you close your Ma
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
 - **Automatic hotspot switching** — When you take your iPhone and MacBook with you, both typically leave Wi-Fi range around the same time. With a Shortcuts automation set up on your iPhone, losing Wi-Fi triggers Personal Hotspot. With Auto-join on the move enabled, the Mac app tries to connect to that hotspot.
-- **Apple notarization** — The [3.1 build 25 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1) (`.pkg`) is signed with Developer ID and notarized by Apple.
+- **Apple notarization** — The [3.1.1 build 26 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
-Version 3.1 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.1.md)
+Version 3.1.1 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.1.1.md)
 
 With the lid open, automatic detection follows your Mac’s sleep settings. Close the lid during a task and the power service requests that your Mac stay awake. After the last task ends with the lid closed, the default wait is 20 minutes. Opening the lid cancels the wait. **Manual timers also apply with the lid open.** Keeping the Mac awake on external power without a task and creating a virtual display are separate options.
 

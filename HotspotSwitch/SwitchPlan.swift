@@ -196,8 +196,12 @@ struct SwitchPlan {
             trip = t
             return .idle
         }
-        // Expire stale, unsuccessful outbound retries without initiating a scan.
-        if ac || now - t.departed >= 30 * 60 {
+        // Clear stale retries silently, including on wake after the deadline.
+        if now - t.departed >= 30 * 60 {
+            trip = nil
+            return .idle
+        }
+        if ac {
             trip = nil
             return .cancelled
         }

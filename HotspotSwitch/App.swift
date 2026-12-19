@@ -17,7 +17,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             if Bundle.main.object(forInfoDictionaryKey: "KMManualShortcuts") as? Bool != true && PhoneFiles(folder: Bundle.main.resourceURL) == nil {
                 print("iPhone shortcut resources missing or invalid"); exit(1)
             }
-            print("KEEP MOVING AND CODE ON 3.1 · resources verified · language=\(AppLanguage.current.rawValue)")
+            print("KEEP MOVING AND CODE ON 3.1.1 · resources verified · language=\(AppLanguage.current.rawValue)")
             return
         }
         if CommandLine.arguments.contains("--check") {
@@ -107,7 +107,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             DispatchQueue.main.async { [weak self] in self?.checkDeadline() }
         }
         checkProviders(atLaunch: true)
-        monitor.log("KEEP MOVING AND CODE ON v3.1 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
+        monitor.log("KEEP MOVING AND CODE ON v3.1.1 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
         remote.poweredProtection = { [weak self] in self?.ac.holding == true }
         remote.start { [weak self] message in self?.monitor.log(message) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke),

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-ja.svg" width="192" alt="Mac版をダウンロード (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1.1/KEEP-MOVING-AND-CODE-ON-3.1.1-26.pkg"><img src="docs/images/download-ja.svg" width="192" alt="Mac版をダウンロード (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@ MacBookのふたを閉じても、Mac上で実行中のタスクを継続でき�
 
 - **ふたを閉じたときの発熱・バッテリー対策** — バッテリー残量が20%未満になったとき、残量を取得できないとき、またはmacOSが熱の状態を `serious` または `critical` と判定したときに、アプリはスリープの抑止を解除します。
 - **インターネット共有への自動切り替え** — 同じWi-Fiに接続したiPhoneとMacBookを一緒に持ち出すと、ほぼ同じタイミングでWi-Fiの圏外に出ます。iPhoneのショートカットでオートメーションを設定しておくと、Wi-Fiの切断をきっかけにインターネット共有がオンになります。MacBookで「移動時に自動接続」を有効にしておくと、アプリが登録済みのiPhoneへの接続を試みます。
-- **Appleの公証済み** — [3.1 ビルド25のインストーラ](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1)（`.pkg`）はDeveloper IDで署名され、Appleの公証を受けています。
+- **Appleの公証済み** — [3.1.1 ビルド26のインストーラ](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1)（`.pkg`）はDeveloper IDで署名され、Appleの公証を受けています。
 
-バージョン3.1では、日本語、韓国語、英語、簡体字中国語、繁体字中国語に対応しています。MacアプリはmacOSで設定したアプリの言語に従います。QRコードで開く設定ガイドは、iPhoneのブラウザの優先言語に従います。 [リリースノート](docs/releases/3.1.md)
+バージョン3.1.1では、日本語、韓国語、英語、簡体字中国語、繁体字中国語に対応しています。MacアプリはmacOSで設定したアプリの言語に従います。QRコードで開く設定ガイドは、iPhoneのブラウザの優先言語に従います。 [リリースノート](docs/releases/3.1.1.md)
 
 タスクを自動検出している場合、ふたを開けている間はMacのスリープ設定に従います。タスクの実行中にふたを閉じると、電源管理サービスがスリープを防止します。ふたを閉じたまま最後のタスクが終了すると、初期設定ではさらに20分間スリープを防止します。ふたを開けるとこの待機は終了します。**手動タイマーはふたを開けている間も有効です。** 電源接続中はタスクがなくてもスリープを防止する機能と、仮想ディスプレイを作成する機能は個別に設定できます。
 

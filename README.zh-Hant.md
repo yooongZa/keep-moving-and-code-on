@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1.1/KEEP-MOVING-AND-CODE-ON-3.1.1-26.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@
 
 - **闔上螢幕時的過熱與電池保護** — 當電池電量低於 20%、無法讀取電量，或 macOS 回報熱狀態為 `serious` 或 `critical` 時，App 會允許 Mac 進入睡眠。
 - **自動切換至個人熱點** — 帶著連上同一個 Wi-Fi 的 iPhone 和 MacBook 出門時，兩部裝置通常會在差不多的時間離開 Wi-Fi 涵蓋範圍。在 iPhone 的「捷徑」中設定自動化操作後，Wi-Fi 一斷線，iPhone 就會開啟個人熱點。在 MacBook 上開啟「移動時自動加入」後，App 會嘗試連上已儲存的 iPhone 個人熱點。
-- **已通過 Apple 公證** — [3.1 版（組建編號 25）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
+- **已通過 Apple 公證** — [3.1.1 版（組建編號 26）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
 
-3.1 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.1.md)
+3.1.1 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.1.1.md)
 
 螢幕打開時，自動偵測功能會沿用 Mac 的睡眠設定。若你在執行任務時闔上螢幕，電源服務會要求 Mac 保持喚醒。若螢幕仍闔著，最後一個任務結束後，Mac 預設會再保持喚醒 20 分鐘。打開螢幕即可取消這段等候時間。**手動設定的計時器在螢幕打開時也會生效。** 你還能分別設定是否要在接上電源但沒有任務時保持喚醒，以及是否要建立虛擬顯示器。
 

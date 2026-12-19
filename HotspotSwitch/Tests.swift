@@ -231,9 +231,37 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             }
         }
         test("quick unplug and replug") { r, c in
+            var notes: [Note] = []
+            c.report = { notes.append($0) }
             r.power = false; c.update(now: 1)
             r.power = true; c.update(now: 1.4); c.update(now: 2)
-            precondition(r.joins.isEmpty && c.plan.trip == nil)
+            precondition(notes == [.cancelled] && r.joins.isEmpty && c.plan.trip == nil)
+        }
+        test("failed hotspot attempts expire silently without changing Wi-Fi or retrying later") { r,c in
+            var notes: [Note] = []
+            var saved: Trip?
+            c.report = { notes.append($0) }
+            c.record = { saved = $0 }
+            r.failJoin = true
+            c.lid = { true }; unplug(r,c)
+            c.lid = { false }; c.update(now: 13)
+            precondition(notes == [.switching, .manual, .switching, .manual])
+            notes.removeAll()
+            c.update(now: 1800.9)
+            precondition(saved != nil && notes.isEmpty)
+            c.update(now: 1801)
+            precondition(c.plan.trip == nil && saved == nil && notes.isEmpty)
+            precondition(r.link == .connected(home) && r.scans.isEmpty && r.checks.isEmpty)
+            r.link = .disconnected; c.update(now: 1810)
+            r.power = true; c.update(now: 1900)
+            precondition(notes.isEmpty && r.joins == [phone.id, phone.id] && r.autoJoins.isEmpty)
+        }
+        test("waking after a failed departure expires the stale request even on power") { r,c in
+            r.failJoin = true
+            unplug(r,c)
+            c.report = { _ in preconditionFailure("unexpected delayed notification") }
+            r.power = true; c.update(now: 3601)
+            precondition(c.plan.trip == nil && r.scans.isEmpty && r.joins == [phone.id])
         }
         test("scan requires a visible saved SSID and matching security, excluding the phone") { _,_ in
             let hidden = WiFi(id: Data("<redacted>".utf8), security: home.security)

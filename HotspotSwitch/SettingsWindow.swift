@@ -525,7 +525,7 @@ struct SettingsContent: View {
                     }
                     Button(L("Remove Integrations and Service…")) { model.perform(.remove) }
                 } label: {
-                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.1"))
+                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.1.1"))
                 }.menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel(L("Manage app and service"))
             }

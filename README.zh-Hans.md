@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1/KEEP-MOVING-AND-CODE-ON-3.1-25.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1.1/KEEP-MOVING-AND-CODE-ON-3.1.1-26.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@
 
 - **合盖时的过热和电池保护** — 当电池电量低于 20%、无法读取电量，或 macOS 报告热状态为 `serious` 或 `critical` 时，App 会允许 Mac 进入睡眠。
 - **自动切换到热点** — 带着连接到同一 Wi-Fi 的 iPhone 和 MacBook 出门时，两台设备通常会在差不多的时间离开 Wi-Fi 覆盖范围。在 iPhone 的“快捷指令”中设置自动化后，Wi-Fi 一断开，iPhone 就会打开个人热点。在 MacBook 上开启“移动时自动加入”后，App 会尝试连接已保存的 iPhone 热点。
-- **已通过 Apple 公证** — [3.1 版（构建号 25）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
+- **已通过 Apple 公证** — [3.1.1 版（构建号 26）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
 
-3.1 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.1.md)
+3.1.1 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.1.1.md)
 
 打开屏幕盖时，自动检测功能会遵循 Mac 的睡眠设置。如果在任务运行期间合盖，电源服务会请求 Mac 保持唤醒。若最后一个任务结束时仍处于合盖状态，Mac 默认再保持唤醒 20 分钟。打开屏幕盖会取消这段等待。**手动计时器在开盖时也生效。** 即使没有任务，也可以让 Mac 在接通电源时保持唤醒。此功能和虚拟显示器可以分别设置。
 
@@ -65,7 +65,7 @@ App 连续两小时未收到与任务匹配的信号后，会停止跟踪该任�
 
 ### iPhone 断开 Wi-Fi 时自动打开个人热点（可选）
 
-在 Mac 上打开**设置 → 热点 → 设置 iPhone 自动化**，选择 iOS 版本。如果可以显示二维码，请让 iPhone 和 Mac 连接同一个 Wi-Fi，然后用 iPhone 扫码。3.1 版的指南会优先使用 iPhone 浏览器的语言。可通过页面上的**语言**选项手动切换。请在 Safari 浏览器的下载列表中打开文件并添加快捷指令。已添加的用户可以直接按以下步骤操作。
+在 Mac 上打开**设置 → 热点 → 设置 iPhone 自动化**，选择 iOS 版本。如果可以显示二维码，请让 iPhone 和 Mac 连接同一个 Wi-Fi，然后用 iPhone 扫码。3.1.1 版的指南会优先使用 iPhone 浏览器的语言。可通过页面上的**语言**选项手动切换。请在 Safari 浏览器的下载列表中打开文件并添加快捷指令。已添加的用户可以直接按以下步骤操作。
 
 - **iOS 27 或更高版本**默认关闭通过共享添加的自动化。在“快捷指令”中按住 **HotspotSwitch Wi-Fi**，轻点**编辑**。轻点**断开连接**右侧的蓝色箭头（›），打开前两个开关**连接中断后运行**和**活跃状态**，关闭**运行前确认**。确认“自动化已关闭”提示已消失。
 - **iOS 26 或更早版本**需要单独创建自动化。在“快捷指令”中依次选择**自动化 → + → Wi-Fi → 任何网络 → 断开连接 → 立即运行 → 下一步**，然后选择 **HotspotSwitch On**。
