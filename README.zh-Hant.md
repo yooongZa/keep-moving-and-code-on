@@ -16,7 +16,7 @@
 這款免費的 macOS 選單列 App 可讓 MacBook 在闔上螢幕後繼續執行本機任務。你可以手動設定計時器，或連接 Codex、Claude Code、Antigravity 和 Gemini CLI。若有需要，也能讓 Mac 在你出門時自動切換到 iPhone 的個人熱點。
 
 - **闔上螢幕時的過熱與電池保護** — 當電池電量低於 20%、無法讀取電量，或 macOS 回報熱狀態為 `serious` 或 `critical` 時，App 會允許 Mac 進入睡眠。
-- **自動切換至個人熱點** — 帶著連上同一個 Wi-Fi 的 iPhone 和 MacBook 出門時，兩部裝置通常會在差不多的時間離開 Wi-Fi 涵蓋範圍。在 iPhone 的「捷徑」中設定自動化操作後，Wi-Fi 一斷線，iPhone 就會開啟個人熱點。在 MacBook 上開啟「移動時自動加入」後，App 會嘗試連上已儲存的 iPhone 個人熱點。
+- **自動切換至個人熱點** — 在 iPhone 的「捷徑」中設定自動化操作後，iPhone 中斷 Wi-Fi 連線時就會自動開啟個人熱點。在 MacBook 上開啟「移動時自動加入」後，拔掉充電器或在使用電池供電時闔上螢幕，MacBook 就會嘗試連上已儲存的 iPhone 個人熱點。依預設，只有在偵測到任務正在執行或手動計時器正在計時時，App 才會嘗試連線。[設定方式](#記住一部-iphone)
 - **已通過 Apple 公證** — [3.1.1 版（組建編號 26）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
 
 3.1.1 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.1.1.md)
