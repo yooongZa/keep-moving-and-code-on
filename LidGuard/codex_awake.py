@@ -32,7 +32,8 @@ HOSTS = {
     'codex': ('codex', 'codex-cli', 'chatgpt', 'codex-app-server'),
     'claude': ('claude', 'claude-code'),
     'gemini': ('gemini', 'gemini-cli'),
-    'antigravity': ('antigravity', 'antigravity helper (plugin)', 'language_server_macos_arm',
+    'antigravity': ('antigravity', 'antigravity helper (plugin)', 'antigravity ide',
+                    'antigravity ide helper (plugin)', 'language_server_macos_arm',
                     'language_server_macos_x64', 'agy'),
 }
 INACTIVITY_LIMIT = 2 * 60 * 60
@@ -120,8 +121,20 @@ def renew(job, now):
     job.update(lastActivity=now, expires=now + INACTIVITY_LIMIT)
 
 
-def record(active, now, provider, event, pid, checks, identities):
+def remember_finish(state, chat, job):
+    # A Stop (or manual finish) can race a scan taken outside events.lock.
+    if state.get('codexHistoryEnabled') and job.get('provider', 'codex') == 'codex':
+        finished = state.setdefault('codexFinished', [])
+        token = chat + ':' + job['turn']
+        if token not in finished:
+            finished.append(token)
+            del finished[:-256]
+
+
+def record(state, now, provider, event, pid, identities):
     """A progress event must match an existing, unexpired turn."""
+    active = state['active']
+    checks = state.setdefault('checks', {})
     action = action_name(event, provider)
     events = PROVIDER_EVENTS[provider]
     if provider == 'antigravity':
@@ -138,6 +151,19 @@ def record(active, now, provider, event, pid, checks, identities):
     chat = key(scope + session)
     current = active.get(chat)
     matching = bool(turn and current and current.get('turn') == key(scope + turn))
+    recovered = current.get('recovered') if current else None
+    if provider == 'codex' and state.get('codexHistoryEnabled'):
+        if event.get('agent_id') or (turn and chat + ':' + key(turn) in state.get('codexFinished', [])):
+            return
+        # The first callbacks after recovery may belong to different turns
+        # in either order. Only a matching end retires the recovered one.
+        if recovered and turn and recovered['turn'] == key(turn):
+            if action in PROGRESS:
+                renew(recovered, now)
+            elif action != events[0]:
+                remember_finish(state, chat, recovered)
+                current.pop('recovered')
+            return
     if action in PROGRESS:
         if matching and not current.get('sessionOnly') and not event.get('agent_id'):
             renew(current, now)
@@ -145,6 +171,12 @@ def record(active, now, provider, event, pid, checks, identities):
     if action == events[0]:
         job = {'provider': provider, 'pid': pid, 'observedStart': True,
                'turn': key(scope + turn) if turn else os.urandom(16).hex()}
+        if provider == 'codex':
+            job['hookStart'] = now
+            if current and current.get('historyStart') and not matching:
+                job['recovered'] = current
+            elif recovered:
+                job['recovered'] = recovered
         if not turn:
             job['sessionOnly'] = True
         if pid in identities:
@@ -155,6 +187,8 @@ def record(active, now, provider, event, pid, checks, identities):
             checks[provider] = 'started'
         return
     if not current:
+        if provider == 'codex' and turn:
+            remember_finish(state, chat, {'turn': key(turn)})
         return
     if not (matching or (action == 'SessionEnd' and not turn)
             or current.get('sessionOnly') or (provider != 'codex' and not turn)):
@@ -166,13 +200,73 @@ def record(active, now, provider, event, pid, checks, identities):
     if background:
         renew(current, now)
         return
+    if provider == 'codex' and turn and current.get('sessionOnly'):
+        remember_finish(state, chat, {'turn': key(turn)})
+    remember_finish(state, chat, current)
     del active[chat]
+    if recovered and recovered['expires'] > now and action != 'SessionEnd':
+        active[chat] = recovered
     if (current.get('observedStart') and action in ('Stop', 'AfterAgent')
             and (matching or (current.get('sessionOnly') and not turn))):
         checks[provider] = 'verified'
 
 
-def update(state, now, event=None, pid=None, provider='codex', *, closed=_READ_LID):
+def merge_history(state, now, history, ended):
+    """Recover only concrete turns. History never proves that hooks ran."""
+    status, events = history
+    active = state['active']
+    seen = set()
+    for session, (turn, start, last, finish, _) in events.items():
+        chat, token = key(session), key(turn)
+        seen.add(chat)
+        current = active.get(chat)
+        matching = current and current['turn'] == token
+        recovered = current.get('recovered') if current else None
+        if recovered and recovered['turn'] == token:
+            if finish is not None:
+                remember_finish(state, chat, recovered)
+                current.pop('recovered')
+            elif last > recovered['lastActivity']:
+                renew(recovered, last)
+            continue
+        if current and current.get('sessionOnly'):
+            submitted = current.get('hookStart', current['lastActivity'])
+            matching = start >= submitted - 5 and (finish is None or finish >= submitted)
+            if matching:
+                current['turn'] = token
+        if matching and recovered and start >= recovered['historyStart']:
+            current.pop('recovered')
+        if finish is not None:
+            # A later completed turn in the same session is conclusive when
+            # the prior recovered turn's Stop was missed. Never use this
+            # shortcut to retire a newer live hook received during the read.
+            if matching or (current and 'historyStart' in current and start > current['historyStart']):
+                remember_finish(state, chat, current)
+                del active[chat]
+                ended.append(min(finish, now))
+            continue
+        if chat + ':' + token in state.get('codexFinished', []) or last + INACTIVITY_LIMIT <= now:
+            continue
+        if matching:
+            # Keep the hook's owner, observedStart and optional session-only
+            # semantics. Reading a file never advances the expiry to "now".
+            if last > current['lastActivity']:
+                renew(current, last)
+            continue
+        if current:
+            if start <= current.get('hookStart', current.get('historyStart', current['lastActivity'])):
+                continue
+            remember_finish(state, chat, current)
+        job = {'provider': 'codex', 'turn': token, 'historyStart': start, 'pid': None}
+        renew(job, last)
+        active[chat] = job
+    if status == 'ok' and any(job.get('historyStart') and chat not in seen
+                              for chat, job in active.items()):
+        status = 'partial'
+    state.update(codexHistory=status, codexHistoryAt=now)
+
+
+def update(state, now, event=None, pid=None, provider='codex', *, closed=_READ_LID, history=None):
     """Return time to the next check. A timer tick never renews a task."""
     if closed is _READ_LID:
         closed = lid_closed()
@@ -188,6 +282,8 @@ def update(state, now, event=None, pid=None, provider='codex', *, closed=_READ_L
         if 'expires' not in job:
             renew(job, now)
         job.setdefault('lastActivity', job['expires'] - INACTIVITY_LIMIT)
+        if job.get('recovered') and job['recovered']['expires'] <= now:
+            job.pop('recovered')
         owner_pid = job.get('pid')
         identity = identities.get(owner_pid)
         if identity:
@@ -200,9 +296,14 @@ def update(state, now, event=None, pid=None, provider='codex', *, closed=_READ_L
             ended.append(now)
         else:
             continue
-        del active[chat]
+        if job.get('recovered') and 'codex' not in disabled:
+            active[chat] = job['recovered']
+        else:
+            del active[chat]
     if event and provider not in disabled:
-        record(active, now, provider, event, pid, state.setdefault('checks', {}), identities)
+        record(state, now, provider, event, pid, identities)
+    if history is not None and state.get('codexHistoryEnabled') and 'codex' not in disabled:
+        merge_history(state, now, history, ended)
     if active or closed is not True:
         state['until'] = 0
     elif initial_count:
@@ -467,6 +568,10 @@ def finish_confirmed(snapshot, now):
         if not active or work_token(active) != snapshot:
             raise RuntimeError('Work changed while the confirmation was open')
         closed = lid_closed()
+        for chat, job in active.items():
+            remember_finish(state, chat, job)
+            if job.get('recovered'):
+                remember_finish(state, chat, job['recovered'])
         active.clear()
         if closed is True:
             start_grace(state, now)

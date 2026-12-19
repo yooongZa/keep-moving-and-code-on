@@ -11,6 +11,21 @@ struct PowerTests {
         }
         var count = 0
         func test(_ result: Bool) { precondition(result); count += 1 }
+        var history: [String:Any] = ["codexHistoryEnabled": true, "codexHistoryAt": 100.0, "codexHistory": "ok"]
+        test(PowerSnapshot.historyStatus([:], now: 101) == nil)
+        test(PowerSnapshot.historyStatus(history, now: 101) == "ok")
+        test(PowerSnapshot.historyStatus(history, now: 7200) == "ok")
+        test(PowerResources.Command.recoverCodex.argument == "recover-codex")
+        test(PowerResources.Command.checkCodexApproval.argument == "check-codex-approval")
+        test(CodexApprovalScope(response: Data("exclusive\n".utf8)) == .exclusive)
+        test(CodexApprovalScope(response: Data("individual\n".utf8)) == .individual)
+        test(CodexApprovalScope(response: Data("extra\nexclusive\n".utf8)) == .unavailable)
+        test(CodexApprovalScope(response: Data()) == .unavailable)
+        history["codexHistory"] = "checking"
+        test(PowerSnapshot.historyStatus(history, now: 161) == "unavailable")
+        test(PowerSnapshot.historyStatus(history, now: 80) == "unavailable")
+        history["disabledProviders"] = ["codex"]
+        test(PowerSnapshot.historyStatus(history, now: 101) == nil)
         test(state(.original, "missing").action == "잠자기 방지 설정…")
         test(state(.original).readyForTest)
         test(!state(.original, closed: true).readyForTest)
@@ -134,6 +149,9 @@ struct PowerTests {
         test(PowerResources.Command.manual(.extend).argument == "manual-extend")
         test(state().canMaintain && !job.canMaintain && !state(closed: true).canMaintain)
         test(!state(seconds: 20).canMaintain && !manual.canMaintain)
+        var recovering = state()
+        recovering.codexHistory = "checking"
+        test(!recovering.canMaintain)
         var unreadable = state()
         unreadable.stateReadable = false
         test(!unreadable.canMaintain)

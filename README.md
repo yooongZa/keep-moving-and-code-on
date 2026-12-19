@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.1.1/KEEP-MOVING-AND-CODE-ON-3.1.1-26.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.2/KEEP-MOVING-AND-CODE-ON-3.2-27.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -19,9 +19,9 @@ The [current product specification](docs/APP_SPEC.md) defines the baseline for t
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
 - **Automatic hotspot switching** — Set up an iPhone Shortcuts automation to turn on Personal Hotspot when your iPhone loses Wi-Fi. With Auto-join on the move enabled, your Mac tries to connect to that hotspot when you unplug it or close the lid on battery power. By default, it only tries during a detected task or manual timer. [Set up your hotspot](#remember-one-iphone)
-- **Apple notarization** — The [3.1.1 build 26 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.1.1) (`.pkg`) is signed with Developer ID and notarized by Apple.
+- **Apple notarization** — The [3.2 build 27 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.2) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
-Version 3.1.1 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.1.1.md)
+Version 3.2 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.2.md)
 
 With the lid open, automatic detection follows your Mac’s sleep settings. Close the lid during a task and the power service requests that your Mac stay awake. After the last task ends with the lid closed, the default wait is 20 minutes. Opening the lid cancels the wait. **Manual timers also apply with the lid open.** Keeping the Mac awake on external power without a task and creating a virtual display are separate options.
 
@@ -32,6 +32,8 @@ Local builds target Apple silicon MacBooks running macOS 14 or later. The releas
 Finish tasks and timers, open the lid and quit the app. Download the `.pkg` from [GitHub Releases](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) and run it. macOS may ask for administrator authorization to install the app and power service.
 
 Open the app from Applications. The four-step guide covers working on the move, using a timer, connecting tools and checking task detection. You can also open iPhone hotspot settings in the last step. To review the guide without changing your settings, choose **Settings → Version → Show Guide Again**.
+
+Version 3.2 checks Codex hook approvals, recovers ongoing Codex tasks and guides you through verifying task detection in each connected tool.
 
 ### Build from source
 
@@ -44,12 +46,25 @@ Open the app from Applications. The four-step guide covers working on the move, 
    The script runs tests, downloads versioned build inputs, checks their SHA-256 digests and builds a locally signed app with its own Python runtime. The build prints the app path. It does not install a system service.
 2. Move **KEEP MOVING AND CODE ON.app** to Applications before opening it. Keep this location stable because tools register absolute paths to the app. To move it later, disconnect the tools first.
 3. Keep the lid open and select **Install Power Service**. Approve the macOS installer with an administrator account. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
-4. Select the tools you want and review their events. Choose **Use timers** with no tools selected to start manually. Restart connected tools. For Codex, review and approve the entries under **Settings → Hooks** or run [`/hooks`](https://developers.openai.com/codex/hooks/).
+4. Select the tools to connect and review the commands. Codex is off by default for new users. To use timers alone, deselect all tools and choose Use timers.
 5. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
 
 ## Verify task detection
 
-Run a short task in each connected tool. In **Settings → Keep Awake**, look for **Registered**, then **Start received**, then **Start and end verified**. If no event arrives, restart the tool and review its commands and approvals.
+Open the last setup screen or go to Settings → Keep Awake → Tool setup and verification. Click a tool with an arrow to expand just its instructions. Click a screenshot to enlarge it.
+
+- Codex — On first connection, open Codex Settings → Hooks → User configuration and review this app’s commands. Choose “Trust all” only if KEEP MOVING AND CODE ON suggests it and the list contains only this app’s six hooks. Otherwise, expand each entry. Trust only the exact command that runs `codex_awake.py` inside `KEEP MOVING AND CODE ON.app`. “Hook 1” is just the first entry for an event.
+- Claude Code and Antigravity IDE — Connecting each tool registers its hooks automatically. Only Codex requires the approval steps above.
+
+With Codex connected, approval status refreshes when you open Keep Awake settings or the last setup screen and whenever `hooks.json` or `config.toml` changes while either screen is open. This check does not read session history. Approval alone cannot confirm that the app received task signals.
+
+Expand the approval count to see each of the six hooks. “Approval complete” means Codex trusts the commands. To verify detection, run a short task in each connected tool. For Claude Code and Antigravity, expand the row marked “Registered automatically” and try sending “Hello”. Look for “Start and end verified” next to the tool name after the reply finishes.
+
+If a Claude Code or Antigravity task finishes undetected, expand that tool here and select “Task finished but not detected” for screenshots. In Claude’s Code tab, start a new local session in a trusted folder. In Antigravity’s agent panel, click + to start a new conversation and choose a project. Retry the short task in the affected tool.
+
+Waiting or clicking “Recheck connections” alone never marks a task as missed. If detection is still uncertain, start a menu bar timer before closing the lid.
+
+With Codex detection enabled, the app checks `~/.codex/sessions/` on this Mac once when you connect Codex, open this app (including after updates) or choose Recheck connections. It recovers ongoing tasks in recent main sessions from Codex Desktop and CLI. It never polls history or saves task content. Turning off Codex detection stops these checks. For other tools, the app restores saved active task state.
 
 The app stops tracking a task after two hours without a matching signal. Tool events from Codex and Claude Code refresh the deadline when the conversation and task identifiers match. Expiration leaves the command running. If the lid is closed, the configured wait starts when the last task ends or expires.
 
@@ -77,11 +92,13 @@ With Personal Hotspot off, connect your iPhone to Wi-Fi, then disconnect. Person
 
 ## Update or remove
 
-If your 3.0 installation has no update feed, run the signed installer for the new version manually. After upgrading from 2.8 or 3.0, choose which integrations to migrate. The app backs up recognized hook settings and points them to its bundled scripts. It leaves custom commands in place and displays **Check settings**. Approve changed commands in Codex again.
+If your 3.0 installation has no update feed, run the signed installer for the new version manually. After upgrading from 2.8 or 3.0, choose which integrations to migrate. The app backs up recognized hook settings and points them to its bundled scripts. It leaves custom commands in place and displays **Check settings**.
+
+Routine updates preserve settings, registered commands and verification results for unchanged hooks. On relaunch the app checks which saved tasks and timers are still active. Review Codex commands again if they change or you revoke approval. The app never changes your approvals.
 
 Open the lid, finish active tasks and stop all timers. In **Settings**, open the **Version** menu at the bottom. Install a service update when offered. To uninstall, choose **Remove Integrations and Service** before deleting the app.
 
-Official builds with an update feed use Sparkle to check for signed updates and ask before installing. Checks are deferred during tasks, timers, the post-task delay and while the lid is closed. Local builds have no feed configured.
+Official builds with an update feed use Sparkle to check for signed updates and ask before installing. Checks are deferred during task recovery, tasks, timers, the post-task delay and while the lid is closed. Local builds have no feed configured.
 
 The app clears this account’s task integrations, saved hotspot and login item. Complete the administrator prompt to remove the power service for **all users** of this Mac. On a shared Mac, disconnect other users’ tool integrations in their accounts first. If a modified hook blocks removal, review that setting and its backup. After the installer finishes, quit the app, move it to the Trash and disable any iPhone automation in Shortcuts.
 

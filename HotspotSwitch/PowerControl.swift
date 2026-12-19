@@ -4,6 +4,18 @@ import CryptoKit
 
 enum HookKind: String { case original, integrated, changed }
 
+enum CodexApprovalScope: Equatable {
+    case checking, exclusive, individual, unavailable
+
+    init(response: Data) {
+        switch String(decoding: response, as: UTF8.self) {
+        case "exclusive\n": self = .exclusive
+        case "individual\n": self = .individual
+        default: self = .unavailable
+        }
+    }
+}
+
 enum WorkProvider: String, CaseIterable {
     case codex, claude, antigravity, gemini
     var name: String {
@@ -133,6 +145,20 @@ struct PowerSnapshot: Equatable {
     var checks: [String: String] = [:]
     var nextExpiry: TimeInterval?
     var stateReadable = true
+    var codexHistory: String? = nil
+    var codexTrust: String? = nil
+    var codexHookChecks: [String: String] = [:]
+
+    static func historyStatus(_ state: [String:Any], now: TimeInterval) -> String? {
+        guard state["codexHistoryEnabled"] as? Bool == true,
+              (state["disabledProviders"] as? [String])?.contains("codex") != true else { return nil }
+        // A completed recovery is a snapshot, not a recurring heartbeat.
+        if state["codexHistory"] as? String == "checking" {
+            guard let stamp = state["codexHistoryAt"] as? Double,
+                  (-1..<60).contains(now - stamp) else { return "unavailable" }
+        }
+        return state["codexHistory"] as? String ?? "unavailable"
+    }
     var serviceReady: Bool {
         hook == .integrated && ["idle", "active", "expired", "arming"].contains(service)
     }
@@ -297,6 +323,11 @@ struct PowerSnapshot: Equatable {
             }
         }
         snapshot.stateReadable = loaded != nil
+        snapshot.codexHistory = historyStatus(state, now: now)
+        snapshot.codexTrust = snapshot.codexHistory == nil ? nil : state["codexTrust"] as? String ?? "unknown"
+        if snapshot.codexHistory != nil && snapshot.codexHistory != "checking" {
+            snapshot.codexHookChecks = state["codexHookChecks"] as? [String: String] ?? [:]
+        }
         snapshot.externalPowerConnected = property("ExternalConnected", service: "AppleSmartBattery")
         snapshot.workToken = token(tasks.active)
         snapshot.activeProviders = providers(tasks.active)
@@ -343,6 +374,7 @@ enum PowerResources {
         if Bundle.main.object(forInfoDictionaryKey: "KMBundledPython") as? Bool == true,
            !interpreter.path.hasPrefix(Bundle.main.bundlePath + "/Contents/Resources/Python/") { return false }
         for fileName in ["legacy-helper.sha256", "switch_bridge.py", "provider_config.py", "codex_awake.py",
+                         "codex_history.py", "codex_sessions.py", "codex_trust.py",
                          "helper.sha256", "local.yongza.CodexLidGuard.plist"] {
             guard let data = try? Data(contentsOf: file(fileName)), !data.isEmpty else { return false }
         }
@@ -355,7 +387,7 @@ enum PowerResources {
         return true
     }
     enum Command: Equatable {
-        case setup, pause, resume, finish(String), legacyAC(Bool), syncLid, reconcile
+        case setup, pause, resume, finish(String), legacyAC(Bool), syncLid, reconcile, recoverCodex, checkCodexApproval
         case manual(ManualMode), provider(WorkProvider, Bool), restoreManual
         case connect(WorkProvider), disconnect(WorkProvider), cleanup, grace(Int)
         var argument: String {
@@ -364,6 +396,8 @@ enum PowerResources {
             case .disconnect(let tool): return "disconnect-" + tool.rawValue
             case .setup: return "setup"
             case .reconcile: return "reconcile"
+            case .recoverCodex: return "recover-codex"
+            case .checkCodexApproval: return "check-codex-approval"
             case .manual(.extend): return "manual-extend"
             case .syncLid: return "sync-lid"
             case .pause: return "pause"
@@ -397,15 +431,25 @@ enum PowerResources {
         return status
     }
     static func run(_ command: Command) -> Bool {
-        guard verify() else { return false }
+        execute(command) != nil
+    }
+    static func checkCodexApproval() -> CodexApprovalScope {
+        guard let result = execute(.checkCodexApproval) else { return .unavailable }
+        return CodexApprovalScope(response: result)
+    }
+    private static func execute(_ command: Command) -> Data? {
+        guard verify() else { return nil }
         let child = Process()
+        let output = command == .checkCodexApproval ? Pipe() : nil
         child.executableURL = interpreter
         child.arguments = ["-IB", file("switch_bridge.py").path, command.argument]
         child.standardInput = FileHandle.nullDevice
-        child.standardOutput = FileHandle.nullDevice
+        if let output { child.standardOutput = output }
+        else { child.standardOutput = FileHandle.nullDevice }
         child.standardError = FileHandle.nullDevice
-        do { try child.run() } catch { return false }
+        do { try child.run() } catch { return nil }
+        let data = output?.fileHandleForReading.readDataToEndOfFile() ?? Data()
         child.waitUntilExit()
-        return child.terminationReason == .exit && child.terminationStatus == 0
+        return child.terminationReason == .exit && child.terminationStatus == 0 ? data : nil
     }
 }

@@ -22,17 +22,20 @@ clang -Wall -Wextra -Werror -fobjc-arc -mmacosx-version-min=14.0 -O2 -c VirtualS
 clang -Wall -Wextra -Werror -fobjc-arc -mmacosx-version-min=14.0 -O2 -c ACSupport.m -o "$work/ACSupport.o"
 remote=(-import-objc-header VirtualScreen.h RemoteScreenPlan.swift RemoteScreen.swift ACPower.swift)
 phone=(PhoneSetup.swift PhoneTransfer.swift PhoneShortcut.swift)
-settings=(Setup.swift MenuIcon.swift SettingsState.swift SettingsWindow.swift "${phone[@]}")
+settings=(CodexApprovalMonitor.swift Setup.swift MenuIcon.swift SettingsState.swift SettingsWindow.swift "${phone[@]}")
 swiftc "${flags[@]}" Localization.swift "${phone[@]}" PhoneTests.swift -o "$work/PhoneTests"
 "$work/PhoneTests"
 swiftc "${flags[@]}" "${sources[@]}" "${settings[@]}" SettingsTests.swift -o "$work/SettingsTests"
 "$work/SettingsTests"
 resources="$app/Contents/Resources/Power"
-mkdir -p "$app/Contents/Resources"
+guide="$app/Contents/Resources/HookGuide"
+mkdir -p "$guide"
+/usr/bin/install -m 644 HookGuide/{codex-1,codex-2,claude-1,antigravity-1}.png "$guide/"
 for language in "${languages[@]}"; do
     dir="$app/Contents/Resources/$language.lproj"
-    mkdir -p "$dir"
+    mkdir -p "$dir" "$guide/$language"
     /usr/bin/install -m 644 "$language.lproj/"{InfoPlist.strings,Messages.json} "$dir/"
+    /usr/bin/install -m 644 "HookGuide/$language/"{codex-3,claude-2,antigravity-2}.png "$guide/$language/"
 done
 if [[ -z "${KMC_MANUAL_SHORTCUTS:-}" ]]; then
     /usr/bin/install -m 644 "Shortcuts/HotspotSwitch Wi-Fi.shortcut" "Shortcuts/HotspotSwitch On.shortcut" "$app/Contents/Resources/"

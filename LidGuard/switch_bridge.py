@@ -326,11 +326,24 @@ def change_tools(action):
                     and state.get('until', 0) <= now, 'Finish tasks and timers before removing')
         disabled = set(state.get('disabledProviders', []))
         for tool in tools:
-            upgrade = install and provider_config.configure(Path.home(), tool, 'status') == 'upgrade'
+            status = provider_config.configure(Path.home(), tool, 'status')
+            upgrade = install and status == 'upgrade'
+            previous_edits = len(edits)
             result = provider_config.configure(Path.home(), tool, 'install' if install else 'uninstall',
                                                edits=edits)
             require(result == ('ready' if install else 'missing'), 'Check tool settings: ' + tool)
-            if not install or upgrade:
+            if tool == 'codex':
+                state.pop('codexHookChecks', None)
+                state['codexHistoryEnabled'] = install
+                if install:
+                    state.update(codexHistory='checking', codexHistoryAt=time.time(), codexTrust='unknown')
+                else:
+                    for field in ('codexHistory', 'codexHistoryAt', 'codexTrust', 'codexFinished'):
+                        state.pop(field, None)
+            # A repaired registration needs a fresh start/end pair. Reusing
+            # unchanged hooks on update must keep the previous verification.
+            repaired = install and tool in ('claude', 'antigravity') and len(edits) > previous_edits
+            if not install or upgrade or repaired:
                 state.get('checks', {}).pop(tool, None)
                 for job in state.get('active', {}).values():
                     if job.get('provider', 'codex') == tool:
@@ -359,6 +372,33 @@ def change_tools(action):
         # Re-read under the event lock, so a newly arrived job cannot be released.
         # An absent service must not prevent removal of the user's hooks.
         bridge.control('sync-lid')
+
+
+def check_codex_approval():
+    """Refresh only the approval snapshot, outside the task recovery path."""
+    import codex_trust
+
+    def generation(state):
+        stamp = state.get('codexHistoryAt')
+        require(state.get('codexHistoryEnabled') is True
+                and 'codex' not in state.get('disabledProviders', [])
+                and state.get('codexHistory') in ('ok', 'partial', 'unavailable')
+                and type(stamp) in (int, float) and stamp > 0, 'Codex is not ready')
+        return stamp, state.get('codexHistory'), state.get('codexTrust'), state.get('codexHookChecks')
+
+    home = Path.home()
+    with bridge.locked(read_only=True) as state:
+        before = generation(state)
+    # Never hold events.lock over the external verifier.
+    snapshot = codex_trust.approval_files(home)
+    trust, checks = codex_trust.inspect_hooks(home, snapshot=snapshot)
+    only_ours = codex_trust.exclusive(home, snapshot, checks)
+    with bridge.locked(read_only=True) as state:
+        require(generation(state) == before and codex_trust.approval_files(home) == snapshot,
+                'Codex settings changed')
+        state.update(codexTrust=trust, codexHookChecks=checks)
+        bridge.save_state(state)
+    return 'exclusive' if only_ours else 'individual'
 
 
 def run(action):
@@ -393,6 +433,11 @@ def run(action):
         print('Power integration ready. Existing app retained until verification.')
     elif action == 'reconcile':
         resume_tracking()
+    elif action == 'check-codex-approval':
+        print(check_codex_approval())
+    elif action == 'recover-codex':
+        import codex_history
+        codex_history.recover()
     elif action == 'cleanup' or action.startswith(('connect-', 'disconnect-')):
         change_tools(action)
     elif (action.startswith(('finish-', 'manual-', 'enable-', 'disable-', 'grace-'))
@@ -411,4 +456,12 @@ def run(action):
 
 if __name__=='__main__':
     os.umask(0o077)
-    run(sys.argv[1] if len(sys.argv)==2 else 'status')
+    action = sys.argv[1] if len(sys.argv) == 2 else 'status'
+    if action == 'check-codex-approval':
+        try:
+            run(action)
+        except Exception:
+            # Malformed input or an I/O exception can include paths and user data.
+            sys.exit(1)
+    else:
+        run(action)

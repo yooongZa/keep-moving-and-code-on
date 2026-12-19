@@ -35,7 +35,14 @@ enum SettingsTests {
             renderMenus(to: CommandLine.arguments[2])
             return
         }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--hook-samples" {
+            renderHookSamples(to: CommandLine.arguments[2])
+            return
+        }
+        try! checkDesktopDetection()
+        try! checkApprovalMonitor()
         checkGuide()
+        checkTaskTrials()
         check(LoginItem(.notRegistered) == .disabled)
         check(LoginItem(.enabled) == .enabled)
         check(LoginItem(.requiresApproval) == .needsApproval)
@@ -75,6 +82,7 @@ enum SettingsTests {
         check(state.toolNames == "Codex")
         check(SettingsPage.power.name == "작업 유지")
         checkPresentation()
+        checkCodexHistory()
         let icon = MenuIcon.image()
         check(icon.isTemplate && icon.size == NSSize(width: 24, height: 18))
         check(icon.accessibilityDescription == "KEEP MOVING AND CODE ON")
@@ -133,7 +141,7 @@ enum SettingsTests {
         menu.quit()
         check(quit)
         check(actions.isEmpty)
-        let cmds: [SettingsAction] = [.power,.finish,.automatic(false),.workOnly(true),.wifiMenu(false),
+        let cmds: [SettingsAction] = [.power,.finish,.refreshHooks,.automatic(false),.workOnly(true),.wifiMenu(false),
                                        .remote(false),.location,.check,.launchAtLogin(false),.launchAtLogin(true),.login,.log,
                                        .manual(.timed(15)),.manual(.unlimited),.manual(.stop),
                                        .grace(0),.grace(37),.grace(20),
@@ -189,7 +197,8 @@ enum SettingsTests {
         let power = PowerSnapshot(hook: .integrated, service: mode, disabled: mode == "active",
             lidClosed: closed, paused: false, active: tools.count, seconds: grace,
             manualSeconds: manual, activeProviders: tools, externalPowerConnected: ac)
-        return SettingsState(power: power, powerSource: "", virtualName: closed && mode == "active" ? "가상 화면" : nil,
+        return SettingsState(power: power, powerSource: "", missingProviders: Set(WorkProvider.allCases).subtracting(tools),
+            virtualName: closed && mode == "active" ? "가상 화면" : nil,
             currentLink: .connected(closed && !ac ? phone : WiFi(id: Data("Test".utf8), security: 0)), hotspot: phone)
     }
 
@@ -261,6 +270,312 @@ enum SettingsTests {
         }
     }
 
+    private static func checkApprovalMonitor() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let hooks = directory.appendingPathComponent("hooks.json")
+        let settings = directory.appendingPathComponent("config.toml")
+        try Data("own".utf8).write(to: hooks)
+        let queue = DispatchQueue(label: "temporary-approval-check")
+        var calls = 0
+        let monitor = CodexApprovalMonitor(folder: directory, queue: queue) {
+            calls += 1
+            if !FileManager.default.fileExists(atPath: hooks.path) { return .unavailable }
+            return (try? Data(contentsOf: hooks)) == Data("own".utf8) ? .exclusive : .individual
+        }
+        var snapshot = sample(tools: [])
+        snapshot.missingProviders.remove(.codex)
+        snapshot.hookStatus["codex"] = "ready"
+        snapshot.power.codexHistory = "ok"
+        snapshot.power.codexTrust = "review"
+        snapshot.power.codexHookChecks = Dictionary(uniqueKeysWithValues: CodexHook.allCases.map { ($0.rawValue, "review") })
+        let model = SettingsModel(read: { snapshot }, handle: { _ in preconditionFailure() }, approvals: monitor)
+        func until(_ condition: () -> Bool, line: UInt = #line) {
+            let limit = Date().addingTimeInterval(3)
+            while !condition() && Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            check(condition(), line: line)
+        }
+        model.windowOpen = true
+        check(!model.state.suggestTrustAll && model.state.codexScope == .checking)
+        until { model.state.suggestTrustAll }
+        try Data().write(to: directory.appendingPathComponent("unrelated.log"))
+        model.revalidateApprovals()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        check(queue.sync { calls } == 1)
+        // A new preferences file, in-place write and atomic replacement must all refresh.
+        snapshot.power.codexHookChecks["Stop"] = "trusted"
+        try Data("partial".utf8).write(to: settings)
+        until { model.state.approvedHookCount == 1 && model.state.suggestTrustAll }
+        try Data("mixed".utf8).write(to: hooks)
+        until { model.state.codexScope == .individual }
+        check(!model.state.suggestTrustAll)
+        snapshot.power.codexTrust = "trusted"
+        snapshot.power.codexHookChecks = snapshot.power.codexHookChecks.mapValues { _ in "trusted" }
+        try Data("complete".utf8).write(to: settings, options: .atomic)
+        until { model.state.codexApproved }
+        check(model.state.detectionStatus(.codex) == "승인 완료" && model.state.header.style == .attention)
+        snapshot.power.checks["codex"] = "verified"
+        try FileManager.default.removeItem(at: hooks)
+        until { model.state.codexScope == .unavailable }
+        model.windowOpen = false
+        model.refresh()
+        check(model.state.detectionStatus(.codex) == "승인 여부 확인 필요" && !model.state.codexApproved)
+        try Data("own".utf8).write(to: hooks)
+        model.windowOpen = true
+        until { model.state.codexApproved }
+        try Data("mixed".utf8).write(to: hooks, options: .atomic)
+        model.page = .hotspot  // No run loop tick between file replacement and leaving the tab.
+        model.refresh()
+        check(!model.state.codexApproved && model.state.power.codexTrust == "unknown")
+        model.refresh(recovered: true)
+        check(model.state.detectionStatus(.codex) == "시작·종료 확인")
+        model.page = .power
+        until { model.state.codexScope == .individual }
+        snapshot.power.codexTrust = "review"
+        snapshot.power.codexHookChecks["Stop"] = "review"
+        try Data("own".utf8).write(to: hooks, options: .atomic)
+        until { model.state.suggestTrustAll }
+        model.page = .hotspot
+        check(!model.state.suggestTrustAll)
+        let previous = queue.sync { calls }
+        try FileManager.default.removeItem(at: settings)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        check(queue.sync { calls } == previous)
+        model.beginGuide(.review)
+        model.guideNext()
+        model.guideNext()
+        model.guideNext()
+        until { model.state.suggestTrustAll }
+        model.windowOpen = false
+        check(model.state.codexScope == nil && !model.state.suggestTrustAll)
+        // A check completing after the screen closes cannot reinstate its recommendation.
+        queue.suspend()
+        model.windowOpen = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        model.windowOpen = false
+        queue.resume()
+        queue.sync {}
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        model.refresh()
+        check(model.state.codexScope == nil && model.state.power.codexTrust == "unknown")
+    }
+
+    private static func checkCodexHistory() {
+        let key = "This app adds commands to Codex Hooks. When you connect Codex or open this app, it checks local history once for ongoing tasks. It saves no task content."
+        check(SettingsState.codexHistoryNotice == AppLanguage.current.text(key))
+        for language in AppLanguage.allCases {
+            let notice = language.text(key)
+            check(notice.contains("Codex") && notice.contains("Hooks"))
+            if language != .en { check(notice != AppLanguage.en.text(key)) }
+        }
+        var selection = HookGuideSelection()
+        check(selection.expanded == nil)
+        for tool in [WorkProvider.codex, .claude, .antigravity] {
+            selection.toggle(tool)
+            check(selection.expanded == tool)
+            check(!SettingsState.hookSteps(tool).isEmpty)
+        }
+        selection.toggle(.antigravity)
+        check(selection.expanded == nil)
+        selection.toggle(.gemini)
+        check(selection.expanded == nil && SettingsState.hookSteps(.gemini).isEmpty)
+        check(SettingsState.hookSteps(.codex).count == 3)
+        check(SettingsState.hookSteps(.claude).count == 2)
+        check(SettingsState.hookSteps(.antigravity).count == 2)
+        check(SettingsState.hookSteps(.codex)[0].contains("Hook"))
+        check(SettingsState.hookSteps(.codex)[0].contains("사용자 구성"))
+        check(SettingsState.hookSteps(.codex)[1].contains("일치"))
+        check(SettingsState.hookSteps(.codex)[1].contains("신뢰"))
+        check(WorkProvider.codex.command.contains("codex_awake.py"))
+        check(!SettingsState.hookSteps(.codex)[1].contains("모두 신뢰"))
+        check(SettingsState.hookSteps(.codex, trustAll: true)[1].contains("모두 신뢰"))
+        check(HookPicture.load(.codex, at: 1)?.trustAll == false)
+        check(HookPicture.load(.codex, at: 1, trustAll: true)?.trustAll == true)
+        check(Set(CodexHook.allCases.map(\.rawValue)) == Set(WorkProvider.codex.events.components(separatedBy: " · ")))
+        var approvals = sample(tools: [])
+        approvals.missingProviders.remove(.codex)
+        approvals.hookStatus["codex"] = "ready"
+        approvals.power.codexHistory = "ok"
+        approvals.power.codexTrust = "review"
+        approvals.power.codexHookChecks = ["PreToolUse": "trusted", "UserPromptSubmit": "review",
+                                           "Interrupt": "disabled", "Stop": "unexpected"]
+        check(approvals.codexApproval(.before) == "신뢰함" && approvals.codexApproval(.prompt) == "승인 필요")
+        check(approvals.codexApproval(.interrupt) == "도구에서 꺼짐")
+        check(approvals.codexApproval(.session) == "확인 필요" && approvals.codexApproval(.stop) == "확인 필요")
+        approvals.codexScope = .exclusive
+        check(!approvals.suggestTrustAll)
+        approvals.power.codexHookChecks = Dictionary(uniqueKeysWithValues: CodexHook.allCases.map { ($0.rawValue, "review") })
+        check(approvals.suggestTrustAll)
+        approvals.power.codexHookChecks["Stop"] = "unknown"
+        check(!approvals.suggestTrustAll)
+        approvals.power.codexHookChecks["Stop"] = "trusted"
+        approvals.codexScope = .unavailable
+        check(!approvals.suggestTrustAll && approvals.approvedHookCount == 0)
+        approvals.codexScope = .exclusive
+        approvals.power.codexHistory = "checking"
+        check(approvals.codexApproval(.before) == "확인 필요")
+        approvals.power.codexHistory = "ok"
+        approvals.hookStatus["codex"] = "partial"
+        check(approvals.codexApproval(.before) == "확인 필요")
+        check(HookPicture.verifyResources())
+        for tool in [WorkProvider.claude, .antigravity] {
+            let picture = HookPicture.load(tool, at: 0)!
+            let target = picture.target!
+            check(picture.image.size.width > 2000 && picture.image.size.height > 1500)
+            check(target.width > 0.02 && target.height > 0.03 && target.midY < 0.08)
+            check(tool == .claude ? (0.12...0.14).contains(target.midX) : (0.97...0.99).contains(target.midX))
+        }
+        check(HookPicture.load(.codex, at: 0)?.isExample == false)
+        check(HookPicture.load(.codex, at: 1)?.isExample == false)
+        check(HookPicture.load(.gemini, at: 0) == nil)
+        check(SettingsState.hookSteps(.antigravity)[0].contains("+"))
+        check(SettingsState.hookSteps(.claude)[0].contains("Code"))
+        for tool in WorkProvider.allCases {
+            if let last = SettingsState.hookSteps(tool).indices.last {
+                check(HookPicture.load(tool, at: last)?.isExample == true)
+            }
+            let steps = SettingsState.hookSteps(tool).joined()
+            check(!steps.contains("/hooks") && !steps.contains("CLI") && !steps.contains("~/"))
+            var connected = sample(tools: [])
+            connected.missingProviders.remove(tool)
+            connected.hookStatus[tool.rawValue] = "ready"
+            check(connected.guideTools == [tool] && connected.header.style == .attention)
+            check(connected.powerDetail.contains(tool.name) && connected.powerDetail.contains("타이머"))
+            connected.power.checks[tool.rawValue] = "started"
+            check(connected.toolNames == (tool == .claude || tool == .antigravity ? "확인 필요" : "없음"))
+        }
+        for closed in [true, false] {
+            var idle = sample(closed: closed, tools: [])
+            idle.power.codexHistory = "checking"
+            check(idle.guideTools == [.codex] && idle.header.style == .pending)
+            idle.power.codexHistory = "ok"
+            idle.power.checks["codex"] = "verified"
+            for status in ["missing", "error", "conflict"] {
+                idle.hookStatus["codex"] = status
+                check(idle.header.style == .attention && idle.toolNames == "확인 필요")
+            }
+            idle.power.checks = [:]
+            idle.hookStatus["codex"] = "ready"
+            idle.missingProviders.remove(.codex)
+            idle.power.codexTrust = "trusted"
+            idle.power.codexHistory = "checking"
+            check(idle.header.style == .pending && idle.toolNames == "확인 중")
+            for status in ["partial", "unavailable"] {
+                idle.power.codexHistory = status
+                check(idle.header.style == .attention && idle.powerDetail.contains("타이머"))
+                check(idle.detectionStatus(.codex) == "작업 복구 확인 필요")
+            }
+            idle.power.codexHistory = "ok"
+            idle.power.codexTrust = "unknown"
+            check(idle.detectionStatus(.codex) == "승인 여부 확인 필요" && idle.toolNames == "확인 필요")
+            idle.power.checks["codex"] = "verified"
+            check(idle.detectionStatus(.codex) == "승인 여부 확인 필요" && idle.toolNames == "확인 필요")
+            idle.power.codexTrust = "trusted"
+            check(idle.detectionStatus(.codex) == "시작·종료 확인" && idle.toolNames == "없음")
+            for status in ["partial", "unavailable"] {
+                idle.power.codexHistory = status
+                check(idle.detectionStatus(.codex) == "작업 복구 확인 필요" && idle.toolNames == "확인 필요")
+            }
+            idle.power.codexHistory = "ok"
+            idle.power.codexTrust = "review"
+            check(idle.detectionStatus(.codex) == "승인 필요" && idle.toolNames == "확인 필요")
+            idle.power.codexTrust = "disabled"
+            check(idle.detectionStatus(.codex) == "도구에서 꺼짐" && idle.header.style == .attention)
+            idle.power.codexTrust = "trusted"
+            idle.power.stateReadable = false
+            check(idle.header.style == .attention && idle.toolNames == "확인 필요")
+            check(idle.powerDetail.contains("작업 상태"))
+        }
+        for initial in [sample(), sample(closed: true), sample(tools: [.claude]),
+                        sample(tools: [], manual: 600), sample(closed: true, tools: [], grace: 600),
+                        sample(ac: true, tools: []), sample(tools: [], service: "thermal")] {
+            var uncertain = initial
+            uncertain.missingProviders.remove(.codex)
+            uncertain.power.codexTrust = "review"
+            uncertain.power.codexHistory = "unavailable"
+            check(uncertain.powerTitle == initial.powerTitle && uncertain.powerDetail == initial.powerDetail)
+            if initial.power.active > 0 { check(uncertain.toolNames == initial.toolNames) }
+        }
+    }
+
+    private static func checkDesktopDetection() throws {
+        let manager = FileManager.default
+        let base = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try manager.createDirectory(at: base, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: base) }
+        let home = base.appendingPathComponent("home")
+        let system = base.appendingPathComponent("system")
+        let apps: [(String, WorkProvider)] = [
+            ("Claude", .claude), ("Antigravity IDE", .antigravity),
+            ("Antigravity", .antigravity), ("Codex", .codex)
+        ]
+        for root in [home, system] {
+            for (name, tool) in apps {
+                let contents = root.appendingPathComponent("Applications/\(name).app/Contents")
+                try manager.createDirectory(at: contents, withIntermediateDirectories: true)
+                let plist = contents.appendingPathComponent("Info.plist")
+                try Data().write(to: plist)
+                check(AppPreferences.detected(home: home, system: system) == [tool])
+                try manager.removeItem(at: plist)
+                check(AppPreferences.detected(home: home, system: system).isEmpty)
+            }
+        }
+    }
+
+    private static func checkTaskTrials() {
+        var state = sample(tools: [])
+        check(state.taskTrial(.codex) == nil && state.taskTrial(.gemini) == nil)
+        for tool in [WorkProvider.claude, .antigravity] {
+            let other: WorkProvider = tool == .claude ? .antigravity : .claude
+            state = sample(tools: [])
+            state.missingProviders.remove(tool)
+            state.hookStatus[tool.rawValue] = "ready"
+            let model = SettingsModel(read: { state }, handle: { _ in preconditionFailure() })
+            var selection = HookGuideSelection()
+            selection.toggle(tool)
+            model.refresh()
+            check(state.taskTrial(tool) == .waiting && state.detectionStatus(tool) == "자동 등록 완료")
+            check(!selection.showsTroubleshooting(tool, state: model.state))
+            selection.reportMiss(other, state: model.state)
+            check(!selection.showsTroubleshooting(tool, state: model.state))
+            selection.reportMiss(tool, state: model.state)
+            check(selection.showsTroubleshooting(tool, state: model.state))
+            selection.toggle(other)
+            selection.toggle(tool)
+            check(!selection.showsTroubleshooting(tool, state: model.state))
+            selection.reportMiss(tool, state: model.state)
+            state.power = sample(tools: [tool]).power
+            state.power.checks[tool.rawValue] = "started"
+            model.refresh()
+            check(model.state.taskTrial(tool) == .running && model.state.detectionStatus(tool) == "시작 신호 확인")
+            check(!selection.showsTroubleshooting(tool, state: model.state))
+            selection.trialChanged(.running)
+            selection.reportMiss(tool, state: model.state)
+            check(selection.showsTroubleshooting(tool, state: model.state) && model.state.power.active == 1)
+            state.power = sample(tools: []).power
+            state.power.checks[tool.rawValue] = "started"
+            model.refresh()
+            selection.trialChanged(.incomplete)
+            check(model.state.detectionStatus(tool) == "종료 신호 미확인" && model.state.header.style == .attention)
+            check(!selection.showsTroubleshooting(tool, state: model.state))
+            selection.reportMiss(tool, state: model.state)
+            check(selection.showsTroubleshooting(tool, state: model.state))
+            state.power.checks[tool.rawValue] = "verified"
+            model.refresh()
+            selection.reportMiss(tool, state: model.state)
+            check(model.state.taskTrial(tool) == .verified && model.state.detectionStatus(tool) == "시작·종료 확인")
+            check(!selection.showsTroubleshooting(tool, state: model.state))
+            selection.trialChanged(.verified)
+            check(selection.expanded == nil && model.state.toolNames == "없음")
+            state.power.stateReadable = false
+            check(state.taskTrial(tool) == .unavailable && state.detectionStatus(tool) != "시작·종료 확인")
+            state.power.stateReadable = true
+            state.hookStatus[tool.rawValue] = "disabled"
+            check(state.taskTrial(tool) == .unavailable && state.detectionStatus(tool) == "도구에서 꺼짐")
+        }
+    }
+
     private static func checkGuide() {
         var s = sample(tools: [])
         s.missingProviders = [.claude, .antigravity, .gemini]
@@ -269,7 +584,7 @@ enum SettingsTests {
         let model = SettingsModel(read: { s }, handle: { actions.append($0) })
         let detected: Set<WorkProvider> = [.codex, .claude]
         model.beginGuide(.firstRun, detected: detected)
-        check(model.guideStep == 1 && model.initialTools == detected)
+        check(model.guideStep == 1 && model.initialTools == [.claude])
         check(model.guideRequests(detected) == nil)
         model.guideNext()
         check(model.guideStep == 2)
@@ -313,6 +628,63 @@ enum SettingsTests {
         check(model.guideStep == 3 && model.guideRequests([]) == [])
         model.recordGuideResult(requested: [], failed: [], ready: true)
         check(model.guideStep == 4 && model.guideConnected.isEmpty && actions.isEmpty)
+        model.showWelcome = false
+        s.hookStatus["codex"] = "ready"
+        model.beginGuide(.firstRun)
+        check(model.initialTools == [.codex] && model.guideConnected == [.codex])
+        model.guideNext()
+        model.guideNext()
+        check(model.guideRequests(detected) == [.claude])
+        model.showWelcome = false
+        s.power.disabledProviders = [.codex]
+        model.beginGuide(.firstRun, detected: [.codex])
+        check(model.initialTools.isEmpty && model.guideConnected.isEmpty)
+    }
+
+    // Capture the actual collapsed row, without loading or embedding its own example.
+    private static func renderHookSamples(to path: String) {
+        NSApp.finishLaunching()
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+            .appendingPathComponent(AppLanguage.current.rawValue, isDirectory: true)
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for tool in WorkProvider.allCases {
+            let steps = SettingsState.hookSteps(tool)
+            guard !steps.isEmpty else { continue }
+            var state = sample(tools: [])
+            state.missingProviders.remove(tool)
+            state.hookStatus[tool.rawValue] = "ready"
+            state.power.checks[tool.rawValue] = "verified"
+            if tool == .codex {
+                state.power.codexTrust = "trusted"
+                state.power.codexHistory = "ok"
+            }
+            check(state.detectionStatus(tool) == L("Start and end verified"))
+            let model = SettingsModel(read: { state }, handle: { _ in preconditionFailure() })
+            let content = NSHostingView(rootView: HookGuide(model: model, tools: [tool]).title(tool)
+                .font(.callout).padding(.horizontal, 14).padding(.vertical, 6)
+                .frame(width: 345).background(Color(nsColor: .windowBackgroundColor))
+                .environment(\.displayScale, 2).environment(\.colorScheme, .dark))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: content.fittingSize),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = content
+            window.setContentSize(content.fittingSize)
+            window.orderFront(nil)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.18))
+            content.layoutSubtreeIfNeeded()
+            let size = content.bounds.size
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep.size = size
+            content.cacheDisplay(in: content.bounds, to: rep)
+            let url = folder.appendingPathComponent("\(tool.rawValue)-\(steps.count).png")
+            try! rep.representation(using: .png, properties: [:])!.write(to: url)
+            print(url.path, rep.pixelsWide, rep.pixelsHigh)
+            window.close()
+        }
     }
 
     private static func renderSetup(to path: String) {
@@ -342,17 +714,69 @@ enum SettingsTests {
             try! rep.representation(using: .png, properties: [:])!.write(to: url)
             win.close()
         }
-        let tools: Set<WorkProvider> = [.codex, .claude]
+        let tools: Set<WorkProvider> = [.codex, .claude, .antigravity]
         model.beginGuide(.firstRun, detected: tools)
         capture(WelcomeView(model: model, selected: tools), "welcome")
         model.guideNext()
         capture(WelcomeView(model: model, selected: tools), "guide-2")
         model.guideNext()
+        capture(WelcomeView(model: model, selected: model.initialTools), "guide-opt-in")
+        capture(WelcomeView(model: model, selected: [.codex]), "guide-codex")
         capture(WelcomeView(model: model, selected: tools), "guide-3")
-        s.power.checks = ["codex": "verified"]
+        s.power.codexTrust = "review"
+        s.power.codexHistory = "ok"
+        s.missingProviders = [.gemini]
+        s.hookStatus = Dictionary(uniqueKeysWithValues: tools.map { ($0.rawValue, "ready") })
+        s.power.codexHookChecks = Dictionary(uniqueKeysWithValues: CodexHook.allCases.map { ($0.rawValue, "review") })
         model.refresh()
         model.recordGuideResult(requested: tools, failed: [], ready: true)
         capture(WelcomeView(model: model, selected: tools), "guide-4")
+        s.missingProviders = []
+        model.refresh()
+        let providers = WorkProvider.allCases
+        capture(HookGuide(model: model, tools: providers).padding(14).frame(width: 390), "instructions-collapsed")
+        for tool in providers {
+            var selection = HookGuideSelection()
+            selection.toggle(tool)
+            if tool == .codex {
+                s.codexScope = .exclusive
+                model.refresh()
+                capture(HookGuide(model: model, tools: providers, selection: selection)
+                    .padding(14).frame(width: 390), "instructions-exclusive")
+                capture(HookPictureViewer(picture: HookPicture.load(.codex, at: 1, trustAll: true)!), "zoom-exclusive")
+                s.power.codexTrust = "trusted"
+                s.power.codexHookChecks = s.power.codexHookChecks.mapValues { _ in "trusted" }
+                model.refresh()
+                capture(HookGuide(model: model, tools: providers, selection: selection)
+                    .padding(14).frame(width: 390), "instructions-approved")
+                s.codexScope = .individual
+                s.power.codexTrust = "review"
+                s.power.codexHookChecks = s.power.codexHookChecks.mapValues { _ in "review" }
+                model.refresh()
+            }
+            capture(HookGuide(model: model, tools: providers, selection: selection)
+                .padding(14).frame(width: 390), "instructions-" + tool.rawValue)
+            if s.taskTrial(tool) == .waiting {
+                selection.reportMiss(tool, state: s)
+                capture(HookGuide(model: model, tools: providers, selection: selection)
+                    .padding(14).frame(width: 390), "troubleshooting-" + tool.rawValue)
+                s.power.checks[tool.rawValue] = "verified"
+                model.refresh()
+                capture(HookGuide(model: model, tools: [tool])
+                    .padding(14).frame(width: 390), "verified-" + tool.rawValue)
+                s.power.checks[tool.rawValue] = nil
+                model.refresh()
+            }
+            for index in SettingsState.hookSteps(tool).indices {
+                if let picture = HookPicture.load(tool, at: index) {
+                    capture(HookPictureViewer(picture: picture), "zoom-" + picture.id)
+                }
+            }
+        }
+        s.missingProviders = [.antigravity, .gemini]
+        s.hookStatus = [:]
+        s.power.codexHookChecks = [:]
+        model.refresh()
         model.showWelcome = false
         model.beginGuide(.firstRun)
         model.guideNext()
@@ -363,9 +787,30 @@ enum SettingsTests {
         model.beginGuide(.migration)
         capture(WelcomeView(model: model, selected: tools), "upgrade")
         model.showWelcome = false
+        s.hookStatus = ["claude": "ready", "antigravity": "ready"]
+        s.missingProviders = [.codex, .gemini]
+        s.power.codexTrust = nil
+        s.power.codexHistory = nil
+        model.refresh()
+        capture(SettingsContent(model: model), "work-trial", size: NSSize(width: 468, height: 494))
+        s.missingProviders = [.antigravity, .gemini]
+        s.hookStatus = ["codex": "ready", "claude": "ready"]
+        s.power.codexHistory = "ok"
+        s.power.codexTrust = "trusted"
+        s.power.codexHookChecks = Dictionary(uniqueKeysWithValues: CodexHook.allCases.map { ($0.rawValue, "trusted") })
         s.power.checks = ["claude": "verified", "codex": "started"]
         model.refresh()
         capture(SettingsContent(model: model), "work", size: NSSize(width: 468, height: 494))
+        s.power.checks.removeValue(forKey: "codex")
+        for status in ["checking", "partial", "unavailable", "review", "unknown", "disabled"] {
+            let trust = ["review", "unknown", "disabled"].contains(status)
+            s.power.codexTrust = trust ? status : "trusted"
+            s.power.codexHistory = trust ? "ok" : status
+            model.refresh()
+            capture(SettingsContent(model: model), "work-" + status, size: NSSize(width: 468, height: 494))
+            capture(StatusMenu(model: model, select: { _ in }, quit: {}), "menu-" + status)
+        }
+        s.power.codexHistory = "ok"
         model.page = .hotspot
         s.hotspot = nil
         s.editingPhone = true

@@ -23,7 +23,7 @@ enum SettingsPage: Int, CaseIterable, Identifiable {
 enum SettingsAction: Equatable {
     case power, finish, automatic(Bool), workOnly(Bool), wifiMenu(Bool), remote(Bool)
     case manual(ManualMode), provider(WorkProvider, Bool), grace(Int)
-    case launchAtLogin(Bool)
+    case launchAtLogin(Bool), refreshHooks
     case location, check, login, log, keepOnAC(Bool), editPhone(Bool), remember(WiFi), forget
     case welcome(Set<WorkProvider>, Bool), finishGuide(Bool), skipSetup, remove, updateService, updateApp
 }
@@ -76,8 +76,82 @@ struct PowerHeader {
     }
 }
 
+// Codex numbers hooks separately within each event. An ordinal is not an identifier.
+enum CodexHook: String, CaseIterable {
+    case before = "PreToolUse", after = "PostToolUse", session = "SessionEnd"
+    case prompt = "UserPromptSubmit", stop = "Stop", interrupt = "Interrupt"
+
+    var title: String {
+        switch self {
+        case .before: return L("Pre-tool use")
+        case .after: return L("Post-tool use")
+        case .session: return L("Session end")
+        case .prompt: return L("User prompt submit")
+        case .stop: return L("Stop response")
+        case .interrupt: return L("Interrupt")
+        }
+    }
+}
+
+// Only the two desktop integrations that need no approval use this check.
+enum TaskTrial {
+    case waiting, running, verified, incomplete, unavailable
+}
+
 // Read-only presentation. Selecting a page never changes the radio or a power request.
 struct SettingsState: Equatable {
+    // A positive bulk recommendation is live UI state, never a saved preference.
+    var codexScope: CodexApprovalScope?
+    private var hasCodexRegistration: Bool {
+        detects(.codex) && power.stateReadable && hookStatus["codex"] == "ready" &&
+            power.codexHistory != "checking" && codexScope != .checking && codexScope != .unavailable
+    }
+    var approvedHookCount: Int {
+        guard hasCodexRegistration else { return 0 }
+        return CodexHook.allCases.filter { power.codexHookChecks[$0.rawValue] == "trusted" }.count
+    }
+    var codexApproved: Bool {
+        power.codexTrust == "trusted" && approvedHookCount == CodexHook.allCases.count
+    }
+    var suggestTrustAll: Bool {
+        guard codexScope == .exclusive, hasCodexRegistration, power.codexTrust == "review",
+              power.codexHookChecks.count == CodexHook.allCases.count,
+              approvedHookCount < CodexHook.allCases.count else { return false }
+        return CodexHook.allCases.allSatisfy {
+            ["trusted", "review"].contains(power.codexHookChecks[$0.rawValue])
+        }
+    }
+    func codexApproval(_ event: CodexHook) -> String {
+        guard hasCodexRegistration else { return L("Review") }
+        switch power.codexHookChecks[event.rawValue] {
+        case "trusted": return L("Trusted")
+        case "review": return L("Approval required")
+        case "disabled": return L("Disabled in tool")
+        default: return L("Review")
+        }
+    }
+    static var codexHistoryNotice: String {
+        L("This app adds commands to Codex Hooks. When you connect Codex or open this app, it checks local history once for ongoing tasks. It saves no task content.")
+    }
+    static var detectionPurpose: String {
+        L("We check when tasks start and end so your Mac can stay awake while you work with the lid closed.")
+    }
+    static func hookSteps(_ tool: WorkProvider, trustAll: Bool = false) -> [String] {
+        let verify = L("Run a short task in {0}, then look for “{1}” here.", tool.name, L("Start and end verified"))
+        switch tool {
+        case .codex:
+            return [L("Open Codex Settings → Hooks → User configuration."),
+                    trustAll ? L("If you see only this app’s six hooks, click Trust all.")
+                             : L("Expand each hook. Click Trust only if it matches the command below."),
+                    verify]
+        case .claude:
+            return [L("In Claude, open Code (</>) and start a new local session in a folder you trust."), verify]
+        case .antigravity:
+            return [L("Click + in the top right of the agent panel and choose a project."), verify]
+        case .gemini:
+            return []
+        }
+    }
     var power: PowerSnapshot
     var powerSource: String
     var busy = false
@@ -87,11 +161,59 @@ struct SettingsState: Equatable {
         power.hook == .integrated && !missingProviders.contains(tool) && !power.disabledProviders.contains(tool)
     }
     var hookStatus: [String:String] = [:]
+    func taskTrial(_ tool: WorkProvider) -> TaskTrial? {
+        guard tool == .claude || tool == .antigravity else { return nil }
+        guard power.stateReadable, detects(tool), hookStatus[tool.rawValue] == "ready" else {
+            return .unavailable
+        }
+        switch power.checks[tool.rawValue] {
+        case "verified": return .verified
+        case "started": return power.activeProviders.contains(tool) ? .running : .incomplete
+        default: return .waiting
+        }
+    }
     var upgrades: Set<WorkProvider> {
         Set(WorkProvider.allCases.filter {
             hookStatus[$0.rawValue] == "upgrade" && !power.disabledProviders.contains($0)
         })
     }
+    var guideTools: [WorkProvider] {
+        WorkProvider.allCases.filter { tool in
+            guard !power.disabledProviders.contains(tool) else { return false }
+            if tool == .codex && (power.codexHistory != nil || power.codexTrust != nil) { return true }
+            return detects(tool) || ["disabled", "partial", "upgrade"].contains(hookStatus[tool.rawValue])
+        }
+    }
+
+    private func receivedSignal(_ tool: WorkProvider) -> Bool {
+        ["started", "verified"].contains(power.checks[tool.rawValue])
+    }
+
+    private func needsCheck(_ tool: WorkProvider) -> Bool {
+        guard detects(tool) else { return true }
+        if let trial = taskTrial(tool) { return trial != .verified }
+        if tool == .codex {
+            if ["review", "disabled", "unknown"].contains(power.codexTrust) { return true }
+            if let status = power.codexHistory, status != "ok" { return true }
+        }
+        if let status = hookStatus[tool.rawValue], status != "ready" { return true }
+        return !receivedSignal(tool)
+    }
+
+    private var uncertainTasks: PowerHeader? {
+        guard power.active == 0 else { return nil }
+        if !power.stateReadable {
+            return PowerHeader(.attention, L("Check task detection"), L("Can’t read task status. Keep the lid open and check your settings."))
+        }
+        guard let tool = guideTools.first(where: needsCheck) else { return nil }
+        if tool == .codex && power.codexHistory == "checking" &&
+            !["review", "disabled"].contains(power.codexTrust) {
+            return PowerHeader(.pending, L("Checking for active tasks"), L("Wait for Codex task detection before closing the lid."))
+        }
+        return PowerHeader(.attention, L("Check task detection"),
+                           L("{0} · {1}. Use a timer before closing the lid.", tool.name, detectionStatus(tool)))
+    }
+
     func detectionStatus(_ tool: WorkProvider) -> String {
         switch hookStatus[tool.rawValue] {
         case "upgrade": return L("Update hooks")
@@ -100,12 +222,40 @@ struct SettingsState: Equatable {
         case "conflict", "error": return L("Check settings")
         default: break
         }
-        guard detects(tool) else { return L("Not connected") }
+        guard detects(tool) else {
+            return guideTools.contains(tool) ? L("Reconnect") : L("Not connected")
+        }
+        if let trial = taskTrial(tool) {
+            switch trial {
+            case .waiting: return L("Registered automatically")
+            case .running: return L("Start received")
+            case .verified: return L("Start and end verified")
+            case .incomplete: return L("End not verified")
+            case .unavailable: return power.stateReadable ? L("Checking") : L("Check settings")
+            }
+        }
+        if tool == .codex {
+            if codexScope == .checking { return L("Checking") }
+            switch power.codexTrust {
+            case "review": return L("Approval required")
+            case "disabled": return L("Disabled in tool")
+            default: break
+            }
+            switch power.codexHistory {
+            case "checking": return L("Checking")
+            case "partial", "unavailable": return L("Check task recovery")
+            default: break
+            }
+            // A persisted start/end pair can predate a change to hook permissions.
+            if power.codexTrust == "unknown" { return L("Check approval") }
+        }
         switch power.checks[tool.rawValue] {
         case "verified": return L("Start and end verified")
         case "started": return L("Start received")
-        default: return L("Registered")
+        default: break
         }
+        if tool == .codex && codexApproved { return L("Approval complete") }
+        return L("Registered")
     }
     var message: String?
     var note: Note = .ready
@@ -191,7 +341,7 @@ struct SettingsState: Equatable {
                 if power.active > 0 || (keepOnAC && power.externalPowerConnected == true) || power.seconds > 0 {
                     return PowerHeader(.attention, L("Check Keep Awake"), L("Open the lid and check Keep Awake settings."))
                 }
-                return PowerHeader(.paused, L("Sleep allowed"), L("No active tasks. Your Mac can sleep."))
+                return uncertainTasks ?? PowerHeader(.paused, L("Sleep allowed"), L("No active tasks. Your Mac can sleep."))
             }
             if !lidSensorReady {
                 return PowerHeader(.attention, L("Check lid sensor"),
@@ -201,7 +351,7 @@ struct SettingsState: Equatable {
             if (keepOnAC && power.externalPowerConnected == true) {
                 return PowerHeader(.ready, L("Ready to go"), L("Stays awake with the lid closed while plugged in."))
             }
-            return PowerHeader(.ready, L("Ready to go"), L("No active tasks. Your Mac can sleep."))
+            return uncertainTasks ?? PowerHeader(.ready, L("Ready to go"), L("No active tasks. Your Mac can sleep."))
         case "arming": return PowerHeader(.pending, L("Preparing Keep Awake"), power.status)
         case "preexisting": return PowerHeader(.attention, L("Check sleep settings"), power.status)
         default: return PowerHeader(.attention, L("Check power status"), power.status)
@@ -214,6 +364,7 @@ struct SettingsState: Equatable {
             return names.isEmpty ? L("Checking") : names.joined(separator: " · ")
         }
         if power.lidClosed == true && ((keepOnAC && power.externalPowerConnected == true) || power.seconds > 0) { return nil }
+        if let status = uncertainTasks { return status.style == .pending ? L("Checking") : L("Needs attention") }
         return L("None")
     }
 

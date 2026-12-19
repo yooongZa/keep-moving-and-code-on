@@ -5,27 +5,63 @@ import SwiftUI
 @MainActor
 final class SettingsModel: ObservableObject {
     enum GuideMode { case firstRun, migration, review }
-    @Published var showWelcome = false
+    @Published var showWelcome = false { didSet { updateMonitoring() } }
     @Published private(set) var guideMode: GuideMode = .firstRun
-    @Published private(set) var guideStep = 1
+    @Published private(set) var guideStep = 1 { didSet { updateMonitoring() } }
     @Published private(set) var guideConnected: Set<WorkProvider> = []
     @Published private(set) var guideFailed: Set<WorkProvider> = []
     private(set) var initialTools: Set<WorkProvider> = []
     var upgrading: Bool { guideMode == .migration }
     var reviewingGuide: Bool { guideMode == .review }
-    @Published var page: SettingsPage = .power
+    @Published var page: SettingsPage = .power { didSet { updateMonitoring() } }
     @Published private(set) var state: SettingsState
     private let read: () -> SettingsState
     private let handle: (SettingsAction) -> Void
+    private let approvals: CodexApprovalMonitor?
+    private var observing = false
+    private var scope: CodexApprovalScope?
+    private var approvalInvalidated = false
+    var windowOpen = false { didSet { updateMonitoring() } }
 
-    init(read: @escaping () -> SettingsState, handle: @escaping (SettingsAction) -> Void) {
+    init(read: @escaping () -> SettingsState, handle: @escaping (SettingsAction) -> Void,
+         approvals: CodexApprovalMonitor? = nil) {
         self.read = read
         self.handle = handle
+        self.approvals = approvals
         self.state = read()
     }
-    func refresh() {
-        let next = read()
+    private func updateMonitoring() {
+        guard let approvals else { return }
+        let visible = showWelcome ? guideStep == 4 && guideConnected.contains(.codex) : page == .power
+        let enabled = windowOpen && visible && state.detects(.codex)
+            && state.hookStatus["codex"] == "ready" && state.power.codexHistory != "checking"
+        guard enabled != observing else { return }
+        observing = enabled
+        if enabled {
+            approvals.start { [weak self] verdict in
+                self?.scope = verdict
+                self?.approvalInvalidated = verdict == .checking || verdict == .unavailable
+                self?.refresh()
+            }
+        } else {
+            // A close or tab change can precede the file event or its debounced check.
+            // Keep stale approvals hidden in the menu until the next successful check.
+            if !approvals.stop() { approvalInvalidated = true }
+            scope = nil
+            refresh()
+        }
+    }
+    func revalidateApprovals() { approvals?.revalidate() }
+    func refresh(recovered: Bool = false) {
+        var next = read()
+        if recovered { approvalInvalidated = false }
+        if approvals != nil { next.codexScope = scope }
+        if approvalInvalidated && next.detects(.codex) && next.power.codexHistory != "checking" {
+            next.power.codexTrust = "unknown"
+            next.power.codexHookChecks = [:]
+        }
         if state != next { state = next }
+        updateMonitoring()
     }
     func beginGuide(_ mode: GuideMode, detected: Set<WorkProvider> = []) {
         guard !showWelcome else { return }
@@ -35,7 +71,12 @@ final class SettingsModel: ObservableObject {
         guideFailed = []
         guideConnected = reviewingGuide ? Set(WorkProvider.allCases.filter(state.detects)) : []
         switch mode {
-        case .firstRun: initialTools = detected
+        case .firstRun:
+            // Finding Codex on disk does not grant access to local task history.
+            if state.hookStatus["codex"] == "ready" && state.detects(.codex) {
+                guideConnected.insert(.codex)
+            }
+            initialTools = detected.subtracting([.codex]).union(guideConnected)
         case .migration: initialTools = state.upgrades
         case .review: initialTools = guideConnected
         }
@@ -63,7 +104,7 @@ final class SettingsModel: ObservableObject {
     func perform(_ action: SettingsAction) {
         handle(action)
         // A permission prompt or confirmation may have been cancelled.
-        state = read()
+        refresh()
     }
 }
 
@@ -417,13 +458,18 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             timer = t
         }
         NSApp.activate()
+        model.windowOpen = true
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(nil)
     }
     @objc private func refresh() {
         if window?.isVisible == true && window?.isMiniaturized == false { model.refresh() }
     }
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.revalidateApprovals()
+    }
     func windowWillClose(_ notification: Notification) {
+        model.windowOpen = false
         timer?.invalidate()
         timer = nil
         if model.state.editingPhone { model.perform(.editPhone(false)) }
@@ -525,7 +571,7 @@ struct SettingsContent: View {
                     }
                     Button(L("Remove Integrations and Service…")) { model.perform(.remove) }
                 } label: {
-                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.1.1"))
+                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.2"))
                 }.menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel(L("Manage app and service"))
             }
@@ -568,7 +614,8 @@ struct SettingsContent: View {
                             get: { s.detects(tool) },
                             set: { model.perform(.provider(tool, $0)) }))
                             .toggleStyle(.checkbox)
-                            .help(s.missingProviders.contains(tool) ? L("Select to add task hooks.") : tool.name)
+                            .help(tool == .codex ? SettingsState.codexHistoryNotice :
+                                  (s.missingProviders.contains(tool) ? L("Select to add task hooks.") : tool.name))
                             .accessibilityIdentifier("detect-" + tool.rawValue)
                         Text(s.detectionStatus(tool)).font(.caption).foregroundStyle(.secondary)
                             .padding(.leading, 20)
@@ -577,14 +624,19 @@ struct SettingsContent: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 13)
             .disabled(!s.canConfigure)
-            if WorkProvider.allCases.contains(where: { s.detects($0) && s.power.checks[$0.rawValue] != "verified" }) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(L("Restart the tool and complete a short task. If no signal arrives, check its settings and reconnect."))
-                    if s.detects(.codex) && s.power.checks["codex"] != "verified" {
-                        Text(L("Approve changed commands in Codex Settings → Hooks."))
+            if !s.guideTools.isEmpty {
+                Divider().padding(.leading, 14)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("Tool setup and verification")).font(.headline).accessibilityAddTraits(.isHeader)
+                    if s.guideTools.contains(where: { s.taskTrial($0) == .waiting }) {
+                        Text(SettingsState.detectionPurpose).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.bottom, 10)
-                    .fixedSize(horizontal: false, vertical: true)
+                    HookGuide(model: model, tools: s.guideTools)
+                }
+                .padding(.top, 10)
+                .padding(.horizontal, 14).padding(.bottom, 12)
+                .accessibilityIdentifier("hook-guide")
             }
             Divider().padding(.leading, 14)
             GracePicker(minutes: s.power.graceMinutes) { model.perform(.grace($0)) }

@@ -62,6 +62,14 @@ static void prepare(char *path) {
     if (fts_close(tree)) err(1, "fts_close");
 }
 
+static void check_directory(const char *path, const char *identity) {
+    struct stat s;
+    if (lstat(path, &s) || !S_ISDIR(s.st_mode)) errx(1, "Not an app directory: %s", path);
+    char actual[64];
+    snprintf(actual, sizeof(actual), "%u:%llu", (unsigned)s.st_dev, (unsigned long long)s.st_ino);
+    if (strcmp(actual, identity)) errx(1, "App changed during install: %s", path);
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "prepare")) {
         prepare(argv[2]);
@@ -69,6 +77,14 @@ int main(int argc, char **argv) {
         // No cross-device copying, following a link or nesting into an
         // unexpected directory if the destination changes under Installer.
         if (renamex_np(argv[2], argv[3], RENAME_EXCL)) err(1, "Exclusive rename");
+    } else if (argc == 6 && !strcmp(argv[1], "swap")) {
+        // Never emulate an exchange with a pair of ordinary renames. The
+        // installed hook and its interpreter must remain addressable together.
+        check_directory(argv[2], argv[4]);
+        check_directory(argv[3], argv[5]);
+        if (renamex_np(argv[2], argv[3], RENAME_SWAP)) err(1, "Atomic app exchange");
+        check_directory(argv[2], argv[5]);
+        check_directory(argv[3], argv[4]);
     } else return 2;
     return 0;
 }

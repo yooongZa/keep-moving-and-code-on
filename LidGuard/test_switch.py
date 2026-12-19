@@ -232,6 +232,33 @@ class Transition(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text()), {'other': True})
         self.assertEqual(json.loads(self.state.read_text()), self.initial)
 
+    def test_repair_invalidates_only_the_rewritten_tool_check(self):
+        for tool in ('claude', 'antigravity'):
+            path = self.home / providers.PATHS[tool]
+            switch.run('connect-' + tool)
+            for missing in ('none', 'partial', 'missing'):
+                with self.subTest(tool=tool, missing=missing):
+                    active = {name: dict(provider=name, turn='turn', pid=os.getpid(), observedStart=True)
+                              for name in ('claude', 'antigravity', 'codex')}
+                    checks = {name: 'verified' for name in active}
+                    expected = dict(active=active, checks=checks, manualUntil=-1, disabledProviders=[])
+                    self.state.write_text(json.dumps(expected))
+                    if missing == 'partial':
+                        config = json.loads(path.read_text())
+                        section = providers.NAME if tool == 'antigravity' else 'hooks'
+                        del config[section]['Stop']
+                        path.write_text(json.dumps(config))
+                    elif missing == 'missing':
+                        path.unlink()
+                    self.assertEqual(providers.configure(self.home, tool, 'status'),
+                                     'ready' if missing == 'none' else missing)
+                    switch.run('connect-' + tool)
+                    if missing != 'none':
+                        del checks[tool]
+                        del active[tool]['observedStart']
+                    self.assertEqual(json.loads(self.state.read_text()), expected)
+                    self.assertEqual(providers.configure(self.home, tool, 'status'), 'ready')
+
     def test_upgrade_failure_restores_known_commands_and_state(self):
         script = self.home/providers.LEGACY
         script.parent.mkdir(parents=True)

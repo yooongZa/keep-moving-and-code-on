@@ -13,11 +13,12 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         }
         if CommandLine.arguments.contains("--verify-resources") {
             guard AppLanguage.catalogsComplete else { print("Translation resources invalid"); exit(1) }
+            guard HookPicture.verifyResources() else { print("Task setup screenshots invalid"); exit(1) }
             guard PowerResources.verify() else { print("Power resources invalid"); exit(1) }
             if Bundle.main.object(forInfoDictionaryKey: "KMManualShortcuts") as? Bool != true && PhoneFiles(folder: Bundle.main.resourceURL) == nil {
                 print("iPhone shortcut resources missing or invalid"); exit(1)
             }
-            print("KEEP MOVING AND CODE ON 3.1.1 · resources verified · language=\(AppLanguage.current.rawValue)")
+            print("KEEP MOVING AND CODE ON 3.2 · resources verified · language=\(AppLanguage.current.rawValue)")
             return
         }
         if CommandLine.arguments.contains("--check") {
@@ -60,7 +61,8 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     @MainActor private lazy var popover = NSPopover()
     @MainActor private lazy var model = SettingsModel(
         read: { [unowned self] in self.currentSettings() },
-        handle: { [weak self] in self?.applySetting($0) })
+        handle: { [weak self] in self?.applySetting($0) },
+        approvals: CodexApprovalMonitor(queue: powerQueue))
     @MainActor private var settings: SettingsWindow?
     private var banner: NSPanel?
     private var status: Note = .ready
@@ -73,6 +75,8 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     private var expiryTimer: Timer?
     private var warnedDeadline: TimeInterval?
     private var hookStatus: [String:String] = [:]
+    private var recoveryFailed = false
+    private var startingDetection = true
     private let reviewedUpgrade = "ReviewedBuiltInHooks19"
     private var editingPhone = false
     private var savingPhone = false
@@ -107,7 +111,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             DispatchQueue.main.async { [weak self] in self?.checkDeadline() }
         }
         checkProviders(atLaunch: true)
-        monitor.log("KEEP MOVING AND CODE ON v3.1.1 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
+        monitor.log("KEEP MOVING AND CODE ON v3.2 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
         remote.poweredProtection = { [weak self] in self?.ac.holding == true }
         remote.start { [weak self] message in self?.monitor.log(message) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke),
@@ -151,12 +155,13 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     }
     private func resumeTracking() {
         powerQueue.async { [weak self] in
-            guard !PowerResources.run(.reconcile) else { return }
+            let ok = PowerResources.run(.reconcile)
             DispatchQueue.main.async { [weak self] in
-                self?.powerNote(L("Open the lid and check task detection settings."))
+                if !ok { self?.powerNote(L("Open the lid and check task detection settings.")) }
             }
         }
     }
+
     @MainActor private func checkDeadline() {
         let current = PowerSnapshot.read()
         guard let minutes = current.expiring(at: Date().timeIntervalSince1970),
@@ -237,14 +242,23 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         monitor.log(text)
         showBanner(text)
     }
-    private func checkProviders(atLaunch: Bool = false) {
+    private func checkProviders(atLaunch: Bool = false, recover: Bool = false) {
+        let recoveryRequested = atLaunch || recover
+        if recoveryRequested { startingDetection = true }
         powerQueue.async { [weak self] in
             let status = PowerResources.providerStatus()
+            let ok = !recoveryRequested || PowerResources.run(.recoverCodex)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.hookStatus = status
+                if recoveryRequested {
+                    self.startingDetection = false
+                    self.recoveryFailed = !ok
+                    self.ac.poll()
+                    self.monitor.wake()
+                }
                 self.missingProviders = Set(WorkProvider.allCases.filter { status[$0.rawValue] != "ready" })
-                self.model.refresh()
+                self.model.refresh(recovered: recoveryRequested && ok)
                 if atLaunch && UserDefaults.standard.bool(forKey: AppPreferences.complete) &&
                         !UserDefaults.standard.bool(forKey: self.reviewedUpgrade) &&
                         !self.model.state.upgrades.isEmpty {
@@ -287,17 +301,17 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 } else if case .grace = command {
                     if !ok { self.powerNote(L("Check how long your Mac stays awake after tasks finish.")) }
                 } else if case .connect(let tool) = command {
-                    self.checkProviders()
-                    if ok && tool == .codex {
-                        self.powerNote(L("Approve the commands in Codex Settings → Hooks."))
-                        return
+                    self.checkProviders(recover: ok && tool == .codex)
+                    if !ok {
+                        self.powerNote(L("Check task detection settings for {0}.", tool.name))
+                    } else if tool == .codex {
+                        self.powerNote(L("Review the hook instructions in Keep Awake settings."))
                     }
-                    self.powerNote(ok ? L("Restart {0} to start detecting tasks.", tool.name) :
-                        L("Check task detection settings for {0}.", tool.name))
                 } else if case .disconnect = command {
                     self.checkProviders()
                     if !ok { self.powerNote(L("Tool settings changed. The integration was kept.")) }
-                } else if case .provider = command {
+                } else if case .provider(let tool, let enabled) = command {
+                    self.checkProviders(recover: ok && enabled && tool == .codex)
                     if !ok { self.powerNote(L("Check your task detection settings.")) }
                 } else if case .manual = command {
                     if !ok { self.powerNote(L("Check the manual Keep Awake timer.")) }
@@ -382,7 +396,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         let complete: @Sendable @MainActor ([WorkProvider]) -> Void = { [weak self] failed in
             guard let self else { return }
             self.powerBusy = false
-            self.checkProviders()
+            self.checkProviders(recover: tools.contains(.codex) && !failed.contains(.codex))
             defer { self.model.refresh() }
             let ready = PowerSnapshot.read().serviceReady
             self.model.recordGuideResult(requested: tools, failed: Set(failed), ready: ready)
@@ -399,9 +413,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             self.closeWelcome()
             self.model.page = .power
             if self.model.guideConnected.contains(.codex) {
-                self.powerNote(L("Approve the commands in Codex Settings → Hooks."))
-            } else if !self.model.guideConnected.isEmpty {
-                self.powerNote(L("Restart the tools you connected."))
+                self.powerNote(L("Review the hook instructions in Keep Awake settings."))
             }
         }
         powerQueue.async {
@@ -487,6 +499,15 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
 
     @MainActor private func currentSettings() -> SettingsState {
         var power = PowerSnapshot.read()
+        if startingDetection {
+            power.codexHistory = "checking"
+            power.codexTrust = nil
+            power.codexHookChecks = [:]
+        } else if (recoveryFailed || power.codexHistory == nil) && hookStatus["codex"] == "ready" {
+            power.codexHistory = "unavailable"
+            power.codexTrust = "unknown"
+            power.codexHookChecks = [:]
+        }
         // The daemon reports idle before there is a request. Show why a
         // new request would be declined even when the lid is still open.
         if ["idle", "expired"].contains(power.service), power.hook == .integrated, !power.paused {
@@ -548,6 +569,11 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
 
     @MainActor private func applySetting(_ action: SettingsAction) {
         switch action {
+        case .refreshHooks:
+            guard !startingDetection, !powerBusy else { return }
+            lastPowerNote = nil
+            checkProviders(recover: true)
+            model.refresh()
         case .power: powerAction()
         case .remove: manageService(remove: true)
         case .updateService: manageService(remove: false)
@@ -591,6 +617,9 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 alert.informativeText = L("This adds commands to your {0} settings to report when tasks start and finish.", tool.name)
                 if hookStatus[tool.rawValue] == "upgrade" {
                     alert.informativeText = L("Your existing commands will be backed up and switched to the built-in detector.")
+                }
+                if tool == .codex {
+                    alert.informativeText += "\n\n" + SettingsState.codexHistoryNotice
                 }
                 alert.addButton(withTitle: L("Connect"))
                 alert.addButton(withTitle: L("Cancel"))

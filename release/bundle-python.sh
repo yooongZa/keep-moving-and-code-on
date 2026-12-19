@@ -81,12 +81,14 @@ assert sys.flags.isolated and sys.dont_write_bytecode
 assert all(pathlib.Path(p).resolve().is_relative_to(prefix) for p in sys.path)
 assert sys.version_info[:3] == (3, 12, 16)
 sys.path.insert(0, sys.argv[1])
-import codex_awake, provider_config, switch_bridge
+import codex_awake, codex_history, codex_sessions, codex_trust, provider_config, switch_bridge
 assert switch_bridge.PY == sys.executable
 assert hashlib.sha256(b"").hexdigest().startswith("e3b0c442")
 # Never target an existing user's home during packaging.
 home = prefix.parent / "provider-test"
 home.mkdir(mode=0o700, exist_ok=True)
+(home / ".codex/sessions").mkdir(parents=True, exist_ok=True)
+assert codex_sessions.SessionIndex(home).scan(100000) == ("ok", {})
 for tool in ("codex", "claude", "gemini", "antigravity"):
     assert provider_config.configure(home, tool, "install") == "ready"
     assert provider_config.configure(home, tool, "status") == "ready"

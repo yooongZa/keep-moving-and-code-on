@@ -14,7 +14,7 @@ scripts="$work/scripts"
 mkdir -p "$scripts"
 clang -std=c11 -Wall -Wextra -Werror Tests.c -o "$work/TestRules"
 "$work/TestRules"
-/usr/bin/python3 -B -m unittest -q test_guard test_deadlines test_switch test_work_modes test_provider_config
+/usr/bin/python3 -B -m unittest -q test_guard test_deadlines test_switch test_work_modes test_provider_config test_codex_sessions test_codex_history test_codex_trust
 binary="$scripts/$label"
 clang -Wall -Wextra -Werror -fobjc-arc -mmacosx-version-min=14.0 -O2 -framework IOKit -framework Foundation -framework SystemConfiguration LidGuard.m -o "$binary"
 
@@ -43,7 +43,7 @@ done
 # Last 1.1.0 helper distributed before console-user routing.
 echo 492a195a0b2f2c6caf287fde0ace1fe65fd3547d29e5f4dc8c0f29ee3bec42e8 > "$scripts/legacy-helper.sha256"
 /bin/sh test_service.sh "$scripts"
-/usr/bin/install -m 644 switch_bridge.py codex_awake.py provider_config.py "$label.plist" "$scripts/"*.sha256 "$base/"
+/usr/bin/install -m 644 switch_bridge.py codex_awake.py codex_history.py codex_sessions.py codex_trust.py provider_config.py "$label.plist" "$scripts/"*.sha256 "$base/"
 for action in install remove; do
     echo "$action" > "$scripts/action"
     file=HotspotSwitch-Power.pkg

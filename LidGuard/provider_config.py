@@ -86,14 +86,21 @@ def is_disabled(provider, config, section, command):
     return flags.get('enabled') is False or NAME in disabled or command in disabled
 
 
-def check_codex_settings(fd):
+def codex_inline_hooks(data):
+    # Approval keys can contain command-like text but are never hook definitions.
+    section = data.get('hooks', {})
+    require(isinstance(section, dict))
+    return {key: value for key, value in section.items() if key != 'state'}
+
+
+def check_codex_settings(raw):
     """Never edit preferences or grant hook trust on the user's behalf."""
-    text = (read_file(fd, 'config.toml') or b'').decode()
+    text = (raw or b'').decode()
     if tomllib:
         data = tomllib.loads(text)
         flags = data.get('features', {})
         require(isinstance(flags, dict))
-        require('codex_awake.py' not in str(data.get('hooks', {})))
+        require('codex_awake.py' not in str(codex_inline_hooks(data)))
         return flags.get('hooks', flags.get('codex_hooks')) is not False
     # Source builds using Apple's Python have no TOML parser. Fail closed
     # on a possible duplicate or an explicit opt-out.
@@ -292,7 +299,8 @@ def configure(home, provider, action, version=None, edits=None):
         if action != 'uninstall' and (not SCRIPT.is_file() or SCRIPT.is_symlink()):
             return 'error'
         with directory(home, path.parent, create=action == 'install') as fd:
-            if provider == 'codex' and action != 'uninstall' and not check_codex_settings(fd):
+            if (provider == 'codex' and action != 'uninstall'
+                    and not check_codex_settings(read_file(fd, 'config.toml'))):
                 return 'disabled'
             raw = read_file(fd, path.name)
             config = {} if raw is None else json.loads(raw.decode(), object_pairs_hook=unique_object)

@@ -21,6 +21,14 @@ def antigravity(name):
 
 
 class LidProbe(unittest.TestCase):
+    def test_antigravity_ide_plugin_owns_the_task_instead_of_the_shell(self):
+        with patch.object(os, 'getppid', return_value=300), patch.object(subprocess, 'run') as run:
+            run.side_effect = [subprocess.CompletedProcess([], 0, '200 /bin/sh'),
+                               subprocess.CompletedProcess([], 0,
+                                   '100 /Applications/Antigravity IDE.app/Contents/Frameworks/'
+                                   'Antigravity IDE Helper (Plugin).app/Contents/MacOS/Antigravity IDE Helper (Plugin)')]
+            self.assertEqual(guard.owner('antigravity'), 200)
+
     def test_check_reports_only_explicit_lid_values(self):
         with patch.object(subprocess, 'check_output') as run:
             for answer, expected in [('1', True), ('0', False), ('-1', None), ('', None)]:

@@ -64,8 +64,36 @@ chmod 755 "$scripts/postinstall"
 /bin/sh -n "$scripts/postinstall"
 pkgbuild --nopayload --scripts "$scripts" --identifier local.yongza.HotspotSwitch.distribution \
     --version "$build" ${sign[@]+"${sign[@]}"} "$work/component.pkg"
-productbuild --product "$requirements" --package "$work/component.pkg" ${sign[@]+"${sign[@]}"} "$work/installer.pkg"
+# Let Installer identify and close the menu bar app before it runs the
+# privileged scripts. Keep the postinstall guard for relaunches and CLI installs.
+productbuild --synthesize --product "$requirements" --package "$work/component.pkg" "$work/Distribution"
+/usr/bin/python3 -IB - "$work/Distribution" "$info" <<'PY'
+import plistlib
+import sys
+import xml.etree.ElementTree as ET
+
+with open(sys.argv[2], 'rb') as stream:
+    info = plistlib.load(stream)
+tree = ET.parse(sys.argv[1])
+root = tree.getroot()
+app_id = info['CFBundleIdentifier']
+package_id = app_id + '.distribution'
+packages = [p for p in root.findall('pkg-ref') if (p.text or '').strip()]
+if len(packages) != 1 or packages[0].get('id') != package_id:
+    raise SystemExit('Unexpected Installer component')
+title = ET.Element('title')
+title.text = info['CFBundleDisplayName']
+root.insert(0, title)
+ref = ET.SubElement(root, 'pkg-ref', id=package_id)
+ET.SubElement(ET.SubElement(ref, 'must-close'), 'app', id=app_id)
+tree.write(sys.argv[1], encoding='utf-8', xml_declaration=True)
+PY
+productbuild --distribution "$work/Distribution" --package-path "$work" ${sign[@]+"${sign[@]}"} "$work/installer.pkg"
 pkgutil --expand-full "$work/installer.pkg" "$work/check"
+closeCheck='/installer-gui-script/pkg-ref[@id="local.yongza.HotspotSwitch.distribution"]/must-close/app'
+[[ "$(xmllint --xpath "count($closeCheck)" "$work/check/Distribution")" = 1 ]]
+[[ "$(xmllint --xpath "string($closeCheck/@id)" "$work/check/Distribution")" = local.yongza.HotspotSwitch ]]
+[[ "$(xmllint --xpath 'string(/installer-gui-script/title)' "$work/check/Distribution")" = "${name%.app}" ]]
 grep -q 'hostArchitectures="arm64"' "$work/check/Distribution"
 grep -Fq "os-version min=\"$minimum\"" "$work/check/Distribution"
 payload=$(find "$work/check" -name Application.zip -print -quit)

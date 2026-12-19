@@ -11,8 +11,29 @@ name='KEEP MOVING AND CODE ON.app'
 next="$sandbox/$name"
 app="$destination/$name"
 mkdir -p "$destination" "$scripts" "$sandbox/fakes" "$next/Contents/MacOS" \
-    "$next/Contents/Resources/Python/bin"
-clang -O2 -Wall -Wextra -Werror stage-app.c -o "$scripts/stage-app"
+    "$next/Contents/Resources/Python/bin" "$next/Contents/Resources/Power"
+clang -O2 -Wall -Wextra -Werror stage-app.c -o "$scripts/real-stage"
+cat > "$scripts/stage-app" <<'FAKE'
+#!/bin/sh
+set -eu
+app="$sandbox/Applications/KEEP MOVING AND CODE ON.app"
+check_hook() {
+    test -x "$app/Contents/Resources/Python/bin/python3"
+    test -s "$app/Contents/Resources/Power/codex_awake.py"
+}
+if test -f "$sandbox/continuous"; then check_hook; fi
+if test "$1" = swap; then
+    echo swap >> "$sandbox/operations"
+    if test -f "$sandbox/before-exchange"; then
+        mv "$app" "$sandbox/prior-raced"
+        mkdir "$app"
+        echo preserve > "$app/data"
+    fi
+fi
+"$sandbox/scripts/real-stage" "$@"
+if test -f "$sandbox/continuous"; then check_hook; fi
+FAKE
+chmod +x "$scripts/stage-app"
 sed -e 's|^export PATH=.*|export PATH="$sandbox/fakes:/usr/bin:/bin"|' \
     -e 's|^destination=/Applications$|destination="$sandbox/Applications"|' \
     -e 's|/private/var/tmp/|/private/tmp/|' \
@@ -23,13 +44,19 @@ grep -Fq "stage=\$(mktemp -d \"$sandbox/" "$scripts/postinstall"
 grep -Fq 'export PATH="$sandbox/fakes:' "$scripts/postinstall"
 cat > "$sandbox/fakes/stat" <<'FAKE'
 #!/bin/sh
-if test "$2" = %u; then cat "$sandbox/owner"; else /usr/bin/stat "$@"; fi
+if test "$2" = %u; then
+    if test -f "$3/old-owner"; then echo 501; else echo 0; fi
+else /usr/bin/stat "$@"; fi
 FAKE
 cat > "$sandbox/fakes/codesign" <<'FAKE'
 #!/bin/bash
 set -e
 target=${!#}
 test -f "$target/valid"
+if [[ "$target" = */Applications/*.app && -e "$sandbox/reject-installed" &&
+      "$(plutil -extract CFBundleVersion raw -o - "$target/Contents/Info.plist")" = 21 ]]; then
+    exit 1
+fi
 case "$*" in
     *subject.OU*) grep -qx TEAM "$target/valid" ;;
 esac
@@ -41,6 +68,7 @@ fi
 FAKE
 cat > "$scripts/service" <<'FAKE'
 set -e
+test -s "$sandbox/Applications/KEEP MOVING AND CODE ON.app/Contents/Resources/Power/codex_awake.py"
 touch "$sandbox/service-called"
 if test -f "$sandbox/block"; then
     mv "$sandbox/Applications/KEEP MOVING AND CODE ON.app" "$sandbox/replaced"
@@ -52,7 +80,6 @@ printf '#!/bin/sh\necho 0\n' > "$sandbox/fakes/id"
 printf '#!/bin/sh\nexit 1\n' > "$sandbox/fakes/pgrep"
 chmod +x "$sandbox/fakes/"*
 echo TEAM > "$scripts/expected-team"
-echo 0 > "$sandbox/owner"
 cp ../HotspotSwitch/Info.plist "$next/Contents/"
 plutil -extract LSMinimumSystemVersion raw -o - "$next/Contents/Info.plist" > "$scripts/minimum-system-version"
 echo TEAM > "$next/valid"
@@ -79,6 +106,12 @@ apply() { /bin/sh "$scripts/postinstall" pkg / /; }
 reject() {
     if apply > "$sandbox/log" 2>&1; then echo 'Unexpected app installation' >&2; exit 1; fi
 }
+hook="$next/Contents/Resources/Power/codex_awake.py"
+bundle 19
+reject
+test ! -e "$app"
+test ! -e "$sandbox/service-called"
+echo '# hook' > "$hook"
 missing="$next/Contents/Resources/zh-Hant.lproj/Messages.json"
 mv "$missing" "$sandbox/held"
 bundle 19
@@ -87,6 +120,11 @@ test ! -e "$app"
 test ! -e "$sandbox/service-called"
 mv "$sandbox/held" "$missing"
 bundle 19
+touch "$sandbox/fail"
+reject
+test -f "$sandbox/service-called"
+test ! -e "$app"
+rm "$sandbox/fail" "$sandbox/service-called"
 apply
 test "$(version "$app")" = 19
 test -L "$app/resources"
@@ -102,7 +140,7 @@ for lang in "${languages[@]}"; do
     test "$(stat -f %Lp "$dir/Messages.json")" = 644
 done
 apply
-echo 501 > "$sandbox/owner"
+touch "$app/old-owner"
 reject
 plutil -replace CFBundleVersion -string 18 "$app/Contents/Info.plist"
 reject
@@ -112,10 +150,11 @@ reject
 echo TEAM > "$app/valid"
 apply
 test "$(version "$app")" = 19
-echo 0 > "$sandbox/owner"
+touch "$sandbox/continuous"
 bundle 20
 apply
 test "$(version "$app")" = 20
+test "$(tail -1 "$sandbox/operations")" = swap
 bundle 19
 reject
 mv "$app" "$sandbox/old"
@@ -125,6 +164,13 @@ unlink "$app"
 mv "$sandbox/old" "$app"
 bundle 21
 rm "$sandbox/service-called"
+touch "$sandbox/before-exchange"
+reject
+test ! -e "$sandbox/service-called"
+test "$(cat "$app/data")" = preserve
+mv "$app" "$sandbox/raced-content"
+mv "$sandbox/prior-raced" "$app"
+rm "$sandbox/before-exchange"
 touch "$sandbox/swap"
 reject
 test ! -e "$sandbox/service-called"
@@ -134,12 +180,22 @@ reject
 test ! -e "$sandbox/service-called"
 unlink "$next/bad"
 bundle 21
+oldID=$(stat -f '%d:%i' "$app")
+touch "$sandbox/reject-installed"
+reject
+test ! -e "$sandbox/service-called"
+test "$(stat -f '%d:%i' "$app")" = "$oldID"
+rm "$sandbox/reject-installed"
+: > "$sandbox/operations"
 touch "$sandbox/fail"
 reject
 test -f "$sandbox/service-called"
 test "$(version "$app")" = 20
+test "$(stat -f '%d:%i' "$app")" = "$oldID"
+test "$(grep -c '^swap$' "$sandbox/operations")" = 2
+test -s "$app/Contents/Resources/Power/codex_awake.py"
 touch "$sandbox/block"
 reject
 grep -q 'Recover from' "$sandbox/log"
 test "$(version "$sandbox"/.MovingInstall.*/prior.app)" = 20
-echo 'App install, ownership, migration, downgrade, link, swap and rollback tests passed'
+echo 'App install, ownership, migration, downgrade, hook continuity, link, atomic swap and rollback tests passed'

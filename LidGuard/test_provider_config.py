@@ -34,6 +34,22 @@ class ProviderConfigTests(unittest.TestCase):
         path.write_text(content if isinstance(content, str) else json.dumps(content))
         return path
 
+    def test_approved_311_codex_commands_survive_app_replacement(self):
+        # Freeze the public hook definition independently of hook_group().
+        # A different interpreter, argv, timeout or event would need review.
+        resources = '/Applications/KEEP MOVING AND CODE ON.app/Contents/Resources'
+        handler = {'type': 'command', 'timeout': 3, 'command':
+                   f"exec '{resources}/Python/bin/python3' -IB '{resources}/Power/codex_awake.py'"}
+        original = {'hooks': {event: [{'hooks': [handler]}] for event in
+                              ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd',
+                               'PreToolUse', 'PostToolUse')}}
+        before = json.dumps(original)
+        with patch.object(sys, 'executable', resources + '/Python/bin/python3'), \
+             patch.object(p, 'SCRIPT', Path(resources + '/Power/codex_awake.py')):
+            for action in ('status', 'install'):
+                self.assertEqual(p.edit(original, self.home, 'codex', action, None), ('ready', False))
+        self.assertEqual(before, json.dumps(original))
+
     def test_real_cli_in_empty_home(self):
         missing = dict.fromkeys(p.PATHS, 'missing')
         ready = dict.fromkeys(p.PATHS, 'ready')
