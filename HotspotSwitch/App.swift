@@ -13,6 +13,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         }
         if CommandLine.arguments.contains("--verify-resources") {
             guard AppLanguage.catalogsComplete else { print("Translation resources invalid"); exit(1) }
+            guard MenuPreview.verifyResources() else { print("Menu screenshots invalid"); exit(1) }
             guard HookPicture.verifyResources() else { print("Task setup screenshots invalid"); exit(1) }
             guard PowerResources.verify() else { print("Power resources invalid"); exit(1) }
             if Bundle.main.object(forInfoDictionaryKey: "KMManualShortcuts") as? Bool != true && PhoneFiles(folder: Bundle.main.resourceURL) == nil {
@@ -276,6 +277,9 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         lastPowerNote = nil
         powerQueue.async { [weak self] in
             let ok = PowerResources.run(command)
+            if ok, case .manual = command {
+                PowerSnapshot.waitForTimerUpdate(keepOnAC: AppPreferences.keepOnAC)
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.powerBusy = false
@@ -305,7 +309,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                     if !ok {
                         self.powerNote(L("Check task detection settings for {0}.", tool.name))
                     } else if tool == .codex {
-                        self.powerNote(L("Review the hook instructions in Keep Awake settings."))
+                        self.powerNote(L("Review the hook instructions in “{0}”.", SettingsPage.detection.name))
                     }
                 } else if case .disconnect = command {
                     self.checkProviders()
@@ -318,7 +322,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 } else if ok {
                     self.powerNote(command == .pause ? L("Keep Awake paused.") : L("Keep Awake resumed."))
                 } else {
-                    self.powerNote(L("Power setup failed. Check the Keep Awake tab."))
+                    self.powerNote(L("Power setup failed. Check the “{0}” tab.", SettingsPage.power.name))
                 }
             }
         }
@@ -406,9 +410,9 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 return
             }
             self.closeWelcome()
-            self.model.page = .power
+            self.model.page = .detection
             if self.model.guideConnected.contains(.codex) {
-                self.powerNote(L("Review the hook instructions in Keep Awake settings."))
+                self.powerNote(L("Review the hook instructions in “{0}”.", SettingsPage.detection.name))
             }
         }
         powerQueue.async {
@@ -438,7 +442,13 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 }
                 self.editPhone(false)
                 if !self.paused { self.display(.phone, popup: false) }
-            } else { self.phoneError = L("The connection changed. Check your current Wi-Fi network.") }
+            } else if self.model.hotspotVisible {
+                self.phoneError = L("The connection changed. Check your current Wi-Fi network.")
+            } else {
+                // A save can finish after the user leaves the tab or closes the window.
+                // Release read-only mode so the previous profile can switch again.
+                self.editPhone(false)
+            }
             self.model.refresh()
         }
     }
@@ -479,7 +489,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         if popover.isShown { popover.performClose(nil); return }
         model.refresh()
         let view = StatusMenu(model: model, select: { [weak self] page in
-            self?.openSettings(page)
+            self?.openSettings(page ?? .power)
         }, quit: { [weak self] in
             self?.popover.performClose(nil)
             self?.quit()

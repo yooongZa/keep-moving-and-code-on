@@ -99,7 +99,7 @@ check_new "$next"
 [ "$(field "$next" CFBundleVersion)" = "$build" ]
 [ -x "$next/Contents/MacOS/KEEP MOVING AND CODE ON" ]
 for language in en ko ja zh-Hans zh-Hant; do
-    for file in InfoPlist.strings Messages.json; do
+    for file in InfoPlist.strings Messages.json MenuPreview.png; do
         resource="$next/Contents/Resources/$language.lproj/$file"
         [ -f "$resource" ] && [ -r "$resource" ] && [ -s "$resource" ] || exit 1
     done

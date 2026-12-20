@@ -11,6 +11,44 @@ struct PowerTests {
         }
         var count = 0
         func test(_ result: Bool) { precondition(result); count += 1 }
+        // Simulate the separate timer, kernel property and daemon status writes.
+        func pauses(_ sequence: [PowerSnapshot], keepOnAC: Bool = false) -> Int {
+            var index = 0
+            PowerSnapshot.waitForTimerUpdate(keepOnAC: keepOnAC, read: { sequence[min(index, sequence.count - 1)] },
+                                             pause: { index += 1 })
+            return index
+        }
+        var start = state()
+        start.manualSeconds = 3600
+        var acquiring = state(disabled: true)
+        acquiring.manualSeconds = 3600
+        var protected = state(.integrated, "active", disabled: true)
+        protected.manualSeconds = 3600
+        test(pauses([start, acquiring, protected]) == 2)
+        test(pauses([protected]) == 0)
+        protected.manualSeconds = -1
+        test(pauses([protected]) == 0)
+        test(pauses([state(.integrated, "active", disabled: true),
+                     state(.integrated, "active", disabled: false), state()]) == 2)
+        test(pauses([state(.integrated, "active", disabled: true, closed: true, active: 1)]) == 0)
+        test(pauses([state(.integrated, "active", disabled: true, closed: true, seconds: 120)]) == 0)
+        var releasingTimer = state(.integrated, "active", disabled: true, closed: true)
+        releasingTimer.externalPowerConnected = true
+        test(pauses([releasingTimer, state(closed: true)]) == 1)
+        test(pauses([releasingTimer], keepOnAC: true) == 0)
+        releasingTimer.externalPowerConnected = false
+        test(pauses([releasingTimer, state(closed: true)], keepOnAC: true) == 1)
+        test(pauses([state(.integrated, "arming"), state()]) == 1)
+        test(pauses([acquiring]) == 24)
+        for blocked in ["preexisting", "external-change", "thermal", "low-battery", "battery-unknown",
+                        "stopped", "error", "restore-error", "missing", "wrong-owner"] {
+            var failure = acquiring
+            failure.service = blocked
+            test(pauses([acquiring, failure]) == 1)
+        }
+        acquiring.stateReadable = false
+        test(pauses([acquiring]) == 0)
+        test(pauses([state(.integrated, "arming", paused: true)]) == 0)
         var history: [String:Any] = ["codexHistoryEnabled": true, "codexHistoryAt": 100.0, "codexHistory": "ok"]
         test(PowerSnapshot.historyStatus([:], now: 101) == nil)
         test(PowerSnapshot.historyStatus(history, now: 101) == "ok")

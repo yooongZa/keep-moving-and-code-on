@@ -2,18 +2,20 @@ import Foundation
 import ServiceManagement
 
 enum SettingsPage: Int, CaseIterable, Identifiable {
-    case power, hotspot, remote
+    case power, detection, hotspot, remote
     var id: Int { rawValue }
     var name: String {
         switch self {
-        case .power: return L("Keep Awake")
-        case .hotspot: return L("Hotspot")
-        case .remote: return L("Remote Display")
+        case .power: return L("Prevent sleep")
+        case .detection: return L("Automatic task detection")
+        case .hotspot: return L("iPhone hotspot")
+        case .remote: return L("Remote display")
         }
     }
     var symbol: String {
         switch self {
-        case .power: return "bolt.fill"
+        case .power: return "laptopcomputer"
+        case .detection: return "chevron.left.forwardslash.chevron.right"
         case .hotspot: return "personalhotspot"
         case .remote: return "display"
         }
@@ -77,11 +79,13 @@ struct PowerHeader {
     let style: Style
     let title: String
     let detail: String
+    let page: SettingsPage
 
-    init(_ style: Style, _ title: String, _ detail: String) {
+    init(_ style: Style, _ title: String, _ detail: String, page: SettingsPage = .power) {
         self.style = style
         self.title = title
         self.detail = detail
+        self.page = page
     }
 
     static func duration(_ minutes: Int) -> String {
@@ -219,15 +223,17 @@ struct SettingsState: Equatable {
     private var uncertainTasks: PowerHeader? {
         guard power.active == 0 else { return nil }
         if !power.stateReadable {
-            return PowerHeader(.attention, L("Check task detection"), L("Can’t read task status. Keep the lid open and check your settings."))
+            return PowerHeader(.attention, L("Check task detection"),
+                L("Can’t read task status. Keep the lid open and check your settings."), page: .detection)
         }
         guard let tool = guideTools.first(where: needsCheck) else { return nil }
         if tool == .codex && power.codexHistory == "checking" &&
             !["review", "disabled"].contains(power.codexTrust) {
-            return PowerHeader(.pending, L("Checking for active tasks"), L("Wait for Codex task detection before closing the lid."))
+            return PowerHeader(.pending, L("Checking for active tasks"),
+                L("Wait for Codex task detection before closing the lid."), page: .detection)
         }
         return PowerHeader(.attention, L("Check task detection"),
-                           L("{0} · {1}. Use a timer before closing the lid.", tool.name, detectionStatus(tool)))
+                           L("{0} · {1}. Use a timer before closing the lid.", tool.name, detectionStatus(tool)), page: .detection)
     }
 
     func detectionStatus(_ tool: WorkProvider) -> String {
@@ -296,6 +302,16 @@ struct SettingsState: Equatable {
     var updateAvailable = false
     var serviceUpdate = false
     var connectedToPhone: Bool { hotspot != nil && currentLink.network == hotspot }
+    var registrationNetwork: String {
+        guard allowed else { return L("Allow location access") }
+        switch currentLink {
+        case .off: return L("Wi-Fi off")
+        case .disconnected: return L("Not connected")
+        case .connected(let wifi): if let name = wifi.name { return name }
+        case .unavailable: break
+        }
+        return L("Can’t read the Wi-Fi name")
+    }
     var candidate: WiFi? {
         guard allowed, let wifi = currentLink.network, wifi.canRemember, wifi != hotspot else { return nil }
         return wifi
@@ -319,7 +335,7 @@ struct SettingsState: Equatable {
         if power.hook == .changed { return PowerHeader(.attention, L("Check integrations"), power.status) }
         if power.service == "missing" { return PowerHeader(.attention, L("Set up power service"), power.status) }
         if power.hook == .original { return PowerHeader(.attention, L("Switch power service"), power.status) }
-        if power.paused { return PowerHeader(.paused, L("Keep Awake paused"), L("Resume in Keep Awake settings.")) }
+        if power.paused { return PowerHeader(.paused, L("Keep Awake paused"), L("Resume in “{0}” settings.", SettingsPage.power.name)) }
 
         if power.idleProtectionActive && !timerSet {
             if !lidSensorReady {
@@ -363,7 +379,7 @@ struct SettingsState: Equatable {
             }
             if power.lidClosed == true {
                 if power.active > 0 || (keepOnAC && power.externalPowerConnected == true) || power.seconds > 0 {
-                    return PowerHeader(.attention, L("Check Keep Awake"), L("Open the lid and check Keep Awake settings."))
+                    return PowerHeader(.attention, L("Check Keep Awake"), L("Open the lid and check “{0}” settings.", SettingsPage.power.name))
                 }
                 return uncertainTasks ?? PowerHeader(.paused, L("Sleep allowed"), L("No active tasks. Your Mac can sleep."))
             }

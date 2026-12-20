@@ -33,6 +33,10 @@ enum SettingsTests {
             renderMenus(to: CommandLine.arguments[2])
             return
         }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--menu-picture" {
+            renderMenuPicture(to: CommandLine.arguments[2])
+            return
+        }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--hook-samples" {
             renderHookSamples(to: CommandLine.arguments[2])
             return
@@ -40,6 +44,8 @@ enum SettingsTests {
         try! checkApprovalMonitor()
         checkGuide()
         checkTimerMenu()
+        checkTimerTransitions()
+        checkSettingsNavigation()
         checkTaskTrials()
         check(LoginItem(.notRegistered) == .disabled)
         check(LoginItem(.enabled) == .enabled)
@@ -78,7 +84,8 @@ enum SettingsTests {
         check(state.menuNetwork == "위치 권한 필요")
         check(state.menuRemote == "가상 화면 사용 중")
         check(state.toolNames == "Codex")
-        check(SettingsPage.power.name == "작업 유지")
+        check(SettingsPage.allCases.map(\.name) == ["잠자기 방지", "작업 자동 감지", "iPhone 핫스팟", "원격 화면"])
+        check(MenuPreview.verifyResources())
         checkPresentation()
         checkCodexHistory()
         let icon = MenuIcon.image()
@@ -135,7 +142,7 @@ enum SettingsTests {
             menu.select(page)
         }
         menu.select(nil)
-        check(pages == [.power, .hotspot, .remote, nil] && !quit)
+        check(pages == [.power, .detection, .hotspot, .remote, nil] && !quit)
         menu.quit()
         check(quit)
         check(actions.isEmpty)
@@ -198,6 +205,104 @@ enum SettingsTests {
         return SettingsState(power: power, powerSource: "", missingProviders: Set(WorkProvider.allCases).subtracting(tools),
             virtualName: closed && mode == "active" ? "가상 화면" : nil,
             currentLink: .connected(closed && !ac ? phone : WiFi(id: Data("Test".utf8), security: 0)), hotspot: phone)
+    }
+
+    private static func checkTimerTransitions() {
+        var live = sample()
+        var sent = [SettingsAction]()
+        let model = SettingsModel(read: { live }, handle: { sent.append($0); live.busy = true })
+        let idle = live
+        model.perform(.manual(.timed(60)))
+        check(model.changingTimer && model.state.busy && model.sleepState == idle)
+        model.perform(.manual(.timed(60)))
+        check(sent == [.manual(.timed(60))])
+        live.power.manualSeconds = 3600
+        model.refresh()
+        check(model.sleepState == idle && !model.sleepState.hasInactiveTimer)
+        live.power = PowerSnapshot(hook: .integrated, service: "idle", disabled: true, lidClosed: false,
+            paused: false, active: 1, seconds: 0, manualSeconds: 3600, activeProviders: [.codex])
+        model.refresh()
+        check(model.sleepState == idle)
+        let mismatch = live
+        live = sample(manual: 3600)
+        model.refresh()
+        check(!model.changingTimer && model.sleepState.header.style == .timer)
+        model.perform(.manual(.add30))
+        check(model.sleepState.timer.clock == "01:00:00" && !model.sleepState.hasInactiveTimer)
+        live = sample(manual: 5400)
+        model.refresh()
+        check(model.sleepState.timer.clock == "01:30:00")
+        model.perform(.manual(.stop))
+        live.power.manualSeconds = 0
+        model.refresh()
+        check(model.sleepState.header.style == .timer && model.sleepState.timer.clock == "01:30:00")
+        live = idle
+        model.refresh()
+        check(!model.changingTimer && model.sleepState == idle)
+        check(sent == [.manual(.timed(60)), .manual(.add30), .manual(.stop)])
+
+        // A persistent mismatch or a real service refusal must remain visible.
+        model.perform(.manual(.timed(60)))
+        live = mismatch
+        live.busy = false
+        model.refresh()
+        check(model.sleepState.header.style == .attention && model.sleepState.hasInactiveTimer)
+        for service in ["thermal", "low-battery", "battery-unknown", "preexisting", "external-change", "missing"] {
+            live = idle
+            model.refresh()
+            model.perform(.manual(.unlimited))
+            live.power.service = service
+            model.refresh()
+            check(!model.changingTimer && model.sleepState.power.service == service)
+            live.busy = false
+            model.refresh()
+            check([.safety, .attention].contains(model.sleepState.header.style))
+        }
+        live = idle
+        model.refresh()
+        model.perform(.power)
+        check(!model.changingTimer && model.sleepState.header.style == .pending)
+    }
+
+    private static func checkSettingsNavigation() {
+        var s = sample(tools: [])
+        s.allowed = false
+        s.hotspot = nil
+        s.currentLink = .connected(phone)
+        check(s.candidate == nil && !s.registrationNetwork.contains("Test Phone"))
+        s.allowed = true
+        check(s.registrationNetwork == "Test Phone" && s.candidate == phone)
+        for link in [Link.off, .disconnected, .unavailable] {
+            s.currentLink = link
+            check(s.candidate == nil && !s.registrationNetwork.contains("Test Phone"))
+        }
+        s.editingPhone = true
+        var sent = [SettingsAction]()
+        let model = SettingsModel(read: { s }, handle: { sent.append($0); s.editingPhone = false })
+        model.select(.hotspot)
+        check(sent.isEmpty && model.state.editingPhone)
+        model.select(.detection)
+        check(model.page == .detection && sent == [.editPhone(false)] && !model.state.editingPhone)
+        model.select(.remote)
+        model.select(.power)
+        check(sent.count == 1 && !s.timerSet && s.hotspot == nil)
+        s.editingPhone = true
+        s.savingPhone = true
+        model.refresh()
+        model.windowOpen = true
+        model.select(.hotspot)
+        check(model.hotspotVisible)
+        model.select(.detection)
+        check(!model.hotspotVisible && sent.count == 1 && model.state.savingPhone)
+        model.select(.hotspot)
+        model.windowOpen = false
+        check(!model.hotspotVisible && sent.count == 1)
+        s.missingProviders.remove(.codex)
+        s.hookStatus["codex"] = "ready"
+        s.power.codexTrust = "review"
+        check(s.header.page == .detection)
+        s.power.service = "missing"
+        check(s.header.page == .power)
     }
 
     private static func checkTimerMenu() {
@@ -367,6 +472,8 @@ enum SettingsTests {
             check(condition(), line: line)
         }
         model.windowOpen = true
+        check(model.state.codexScope == nil)
+        model.select(.detection)
         check(!model.state.suggestTrustAll && model.state.codexScope == .checking)
         until { model.state.suggestTrustAll }
         try Data().write(to: directory.appendingPathComponent("unrelated.log"))
@@ -401,6 +508,8 @@ enum SettingsTests {
         model.refresh(recovered: true)
         check(model.state.detectionStatus(.codex) == "시작·종료 확인")
         model.page = .power
+        check(model.state.codexScope == nil)
+        model.page = .detection
         until { model.state.codexScope == .individual }
         snapshot.power.codexTrust = "review"
         snapshot.power.codexHookChecks["Stop"] = "review"
@@ -710,27 +819,79 @@ enum SettingsTests {
                 .font(.callout).padding(.horizontal, 14).padding(.vertical, 6)
                 .frame(width: 345).background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.displayScale, 2).environment(\.colorScheme, .dark))
-            let window = NSWindow(contentRect: NSRect(origin: .zero, size: content.fittingSize),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.contentView = content
-            window.setContentSize(content.fittingSize)
-            window.orderFront(nil)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.18))
-            content.layoutSubtreeIfNeeded()
-            let size = content.bounds.size
-            let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
-                pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-            rep.size = size
-            content.cacheDisplay(in: content.bounds, to: rep)
-            let url = folder.appendingPathComponent("\(tool.rawValue)-\(steps.count).png")
-            try! rep.representation(using: .png, properties: [:])!.write(to: url)
-            print(url.path, rep.pixelsWide, rep.pixelsHigh)
-            window.close()
+            savePicture(content, to: folder.appendingPathComponent("\(tool.rawValue)-\(steps.count).png"))
         }
+    }
+
+    private static func savePicture(_ content: NSView, to url: URL) {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: content.fittingSize),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = content
+        window.setContentSize(content.fittingSize)
+        window.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.18))
+        content.layoutSubtreeIfNeeded()
+        let size = content.bounds.size
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+            pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        content.cacheDisplay(in: content.bounds, to: rep)
+        try! rep.representation(using: .png, properties: [:])!.write(to: url)
+        print(url.path, rep.pixelsWide, rep.pixelsHigh)
+        window.close()
+    }
+
+    // Capture the real menu controls on a sample desktop, with no personal
+    // network names, live timers, notification icons or interactive controls.
+    private static func renderMenuPicture(to path: String) {
+        NSApp.finishLaunching()
+        let bar = HStack(spacing: 14) {
+            Label(L("Menu preview"), systemImage: "camera").font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Image(systemName: "battery.100percent")
+            Image(systemName: "wifi")
+            Text("9:41").font(.system(size: 13, weight: .medium))
+        }
+        .foregroundStyle(.white).padding(.horizontal, 16).frame(height: 30)
+        .background(.black.opacity(0.22))
+        .overlay {
+            Image(nsImage: MenuIcon.image()).renderingMode(.template).foregroundStyle(.white)
+                .frame(width: 42, height: 26)
+                .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+        }
+        let menu = KeepAwakeControls(timer: SleepTimer(seconds: 0), canExtend: false,
+                                     choose: { _ in preconditionFailure() }, custom: { preconditionFailure() })
+            .padding(.horizontal, 18).padding(.vertical, 16).frame(width: 342)
+            .background(Color(red: 0.095, green: 0.13, blue: 0.21).opacity(0.95),
+                        in: RoundedRectangle(cornerRadius: 17))
+            .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.white.opacity(0.23), lineWidth: 1))
+            .shadow(color: .black.opacity(0.38), radius: 14, y: 5)
+        let desktop = VStack(spacing: 10) {
+            bar
+            menu.padding(.bottom, 18)
+        }
+        .frame(width: 480)
+        .background {
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.12, green: 0.25, blue: 0.62),
+                                        Color(red: 0.14, green: 0.65, blue: 0.88)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Ellipse().fill(.blue.opacity(0.56)).frame(width: 720, height: 280)
+                    .rotationEffect(.degrees(-22)).offset(x: -90, y: 76)
+                Ellipse().fill(.indigo.opacity(0.58)).frame(width: 660, height: 160)
+                    .rotationEffect(.degrees(-19)).offset(x: 40, y: 116)
+            }.clipped()
+        }
+        .overlay(alignment: .top) {
+            Image(systemName: "cursorarrow").font(.system(size: 18)).foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.9), radius: 1).offset(x: 16, y: 18)
+        }
+        let content = NSHostingView(rootView: desktop.environment(\.displayScale, 2).environment(\.colorScheme, .dark))
+        savePicture(content, to: URL(fileURLWithPath: path))
     }
 
     private static func renderSetup(to path: String) {
@@ -748,7 +909,7 @@ enum SettingsTests {
             let controller = NSHostingController(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
             let win = NSWindow(contentViewController: controller)
             win.isReleasedWhenClosed = false
-            win.appearance = NSAppearance(named: .darkAqua)
+            win.appearance = NSAppearance(named: name.hasSuffix("light") ? .aqua : .darkAqua)
             let content = controller.view
             win.setContentSize(size ?? content.fittingSize)
             win.orderFront(nil)
@@ -763,6 +924,7 @@ enum SettingsTests {
         let tools: Set<WorkProvider> = [.codex, .claude, .antigravity]
         model.beginGuide(.firstRun)
         capture(WelcomeView(model: model, selected: []), "first-run")
+        capture(WelcomeView(model: model, selected: []), "first-run-light")
         for minutes in [0, 37] {
             s.power.graceMinutes = minutes
             model.refresh()
@@ -847,12 +1009,37 @@ enum SettingsTests {
         model.beginGuide(.migration)
         capture(WelcomeView(model: model, selected: tools), "upgrade")
         model.showWelcome = false
+        let original = s
+        s = sample(tools: [])
+        s.keepOnAC = false
+        s.remoteEnabled = false
+        s.loginItem = .enabled
+        s.hotspot = nil
+        s.allowed = false
+        model.refresh()
+        for page in SettingsPage.allCases {
+            model.page = page
+            capture(SettingsContent(model: model), "settings-\(page)", size: SettingsWindow.defaultSize)
+            capture(SettingsContent(model: model), "settings-\(page)-light", size: SettingsWindow.defaultSize)
+        }
+        model.page = .hotspot
+        s.allowed = true
+        s.editingPhone = true
+        s.currentLink = .connected(phone)
+        model.refresh()
+        capture(SettingsContent(model: model), "settings-registration", size: SettingsWindow.defaultSize)
+        s.editingPhone = false
+        s.hotspot = phone
+        model.refresh()
+        capture(SettingsContent(model: model), "settings-registered", size: SettingsWindow.defaultSize)
+        s = original
         s.hookStatus = ["claude": "ready", "antigravity": "ready"]
         s.missingProviders = [.codex, .gemini]
         s.power.codexTrust = nil
         s.power.codexHistory = nil
         model.refresh()
-        capture(SettingsContent(model: model), "work-trial", size: NSSize(width: 468, height: 494))
+        model.page = .detection
+        capture(SettingsContent(model: model), "work-trial", size: SettingsWindow.defaultSize)
         s.missingProviders = [.antigravity, .gemini]
         s.hookStatus = ["codex": "ready", "claude": "ready"]
         s.power.codexHistory = "ok"
@@ -860,14 +1047,14 @@ enum SettingsTests {
         s.power.codexHookChecks = Dictionary(uniqueKeysWithValues: CodexHook.allCases.map { ($0.rawValue, "trusted") })
         s.power.checks = ["claude": "verified", "codex": "started"]
         model.refresh()
-        capture(SettingsContent(model: model), "work", size: NSSize(width: 468, height: 494))
+        capture(SettingsContent(model: model), "work", size: SettingsWindow.defaultSize)
         s.power.checks.removeValue(forKey: "codex")
         for status in ["checking", "partial", "unavailable", "review", "unknown", "disabled"] {
             let trust = ["review", "unknown", "disabled"].contains(status)
             s.power.codexTrust = trust ? status : "trusted"
             s.power.codexHistory = trust ? "ok" : status
             model.refresh()
-            capture(SettingsContent(model: model), "work-" + status, size: NSSize(width: 468, height: 494))
+            capture(SettingsContent(model: model), "work-" + status, size: SettingsWindow.defaultSize)
             capture(StatusMenu(model: model, select: { _ in }, quit: {}), "menu-" + status)
         }
         s.power.codexHistory = "ok"
@@ -946,7 +1133,6 @@ enum SettingsTests {
                 panel.appearance = NSAppearance(named: theme == "light" ? .aqua : .darkAqua)
                 let content = panel.contentView!
                 if theme == "small" {
-                    settings.windowWillStartLiveResize(Notification(name: NSWindow.willStartLiveResizeNotification, object: panel))
                     panel.setContentSize(NSSize(width: 438, height: 320))
                 }
                 RunLoop.main.run(until: Date().addingTimeInterval(0.25))
@@ -954,9 +1140,7 @@ enum SettingsTests {
                 if theme == "small" {
                     check(content.bounds.size == NSSize(width: 438, height: 320))
                 } else {
-                    check(content.bounds.width == 468)
-                    if page == .power { check((410...435).contains(content.bounds.height)) }
-                    if page == .hotspot { check(content.bounds.height > 445) }
+                    check(content.bounds.size == SettingsWindow.defaultSize)
                 }
                 let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
                 content.cacheDisplay(in: content.bounds, to: rep)

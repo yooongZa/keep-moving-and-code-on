@@ -66,6 +66,8 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
 5. Use **+30 min** or **+1 hr** to extend the remaining time to a maximum of 24 hours. Turning off the switch ends only the protection you started with it.
 6. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
 
+The menu and **Settings → Prevent sleep** control the same timer. Start, extend or stop it in either place. Choose **Automatic task detection** or **iPhone hotspot** in the menu to open that tab. In release 3.2, these tabs are called **Keep Awake** and **Hotspot**.
+
 To use **Automatic task detection**, connect a tool from the menu and verify detection. While the app is running, it prevents idle system sleep during detected tasks with the lid open. With the lid closed, the power service keeps your Mac awake. Work continues when the display turns off, the screen saver starts or the screen locks.
 
 When the last task ends with the lid open, automatic protection ends immediately. With the lid closed, it continues for the delay you set, 20 minutes by default. Choose **No delay** for zero minutes. Your Mac may stay awake if the switch is on or another condition still applies.
@@ -74,12 +76,12 @@ Set up **iPhone hotspot** only if needed. Local builds leave login settings unch
 
 ## Verify task detection
 
-Open Settings → Keep Awake → Tool setup and verification. Release 3.2 also shows connected tools on the last setup screen. Click a tool with an arrow to expand just its instructions. Click a screenshot to enlarge it.
+Open Settings → Automatic task detection → Tool setup and verification. Release 3.2 also shows connected tools on the last setup screen. Click a tool with an arrow to expand just its instructions. Click a screenshot to enlarge it.
 
 - Codex — On first connection, open Codex Settings → Hooks → User configuration and review this app’s commands. Choose “Trust all” only if KEEP MOVING AND CODE ON suggests it and the list contains only this app’s six hooks. Otherwise, expand each entry. Trust only the exact command that runs `codex_awake.py` inside `KEEP MOVING AND CODE ON.app`. “Hook 1” is just the first entry for an event.
 - Claude Code and Antigravity IDE — Connecting each tool registers its hooks automatically. Only Codex requires the approval steps above.
 
-With Codex connected, approval status refreshes when you open Keep Awake settings or the last page of Show Guide Again and whenever `hooks.json` or `config.toml` changes while either screen is open. This check does not read session history. Approval alone cannot confirm that the app received task signals.
+With Codex connected, approval status refreshes when you open Automatic task detection settings or the last page of Show Guide Again and whenever `hooks.json` or `config.toml` changes while either screen is open. This check does not read session history. Approval alone cannot confirm that the app received task signals.
 
 Expand the approval count to see each of the six hooks. “Approval complete” means Codex trusts the commands. To verify detection, run a short task in each connected tool. For Claude Code and Antigravity, expand the row marked “Registered automatically” and try sending “Hello”. Look for “Start and end verified” next to the tool name after the reply finishes.
 
@@ -95,8 +97,8 @@ During the last ten minutes, choose **Stay awake for one hour** from the menu. F
 
 ## Remember one iPhone
 
-1. Join your iPhone’s Personal Hotspot once from the Mac Wi-Fi menu.
-2. Open **Settings → Hotspot**, allow Location access to read the network name and confirm the displayed name belongs to your iPhone. Select **Use this hotspot**.
+1. Open **Settings → iPhone hotspot** and allow Location access so the app can read the current Wi-Fi name.
+2. Join your iPhone’s Personal Hotspot from the Mac Wi-Fi menu. Check that the name in the app matches your iPhone, then choose **Use this hotspot**.
 3. Return to your regular Wi-Fi and enable **Auto-join on the move** if desired. The app remembers the network name and security type for this Mac account. macOS handles the password.
 
 By default, auto-join runs only during a detected task or manual timer. When active, the app tries to connect as soon as it detects the lid closing on battery power. If you unplug with the lid open, it waits about 0.7 seconds before trying. Connection time depends on your iPhone and wireless conditions. Switching networks can briefly interrupt sessions. The hotspot uses cellular data.
@@ -105,7 +107,7 @@ If you plug the charger back in while using the registered hotspot, the app look
 
 ### Turn on Personal Hotspot when your iPhone disconnects from Wi-Fi (optional)
 
-On your Mac, open **Settings → Hotspot → Set up iPhone automation** and select your iOS version. Connect your iPhone to the same Wi-Fi, choose “Show QR Code” on the Mac and scan the code. To switch languages, use **Language** at the top of the guide. Open the file in Safari Downloads to add the shortcut. If you already added it, go straight to the steps below.
+On your Mac, open **Settings → iPhone hotspot → Set up iPhone automation** and select your iOS version. Connect your iPhone to the same Wi-Fi, choose “Show QR Code” on the Mac and scan the code. To switch languages, use **Language** at the top of the guide. Open the file in Safari Downloads to add the shortcut. If you already added it, go straight to the steps below.
 
 - **iOS 27 or later** adds shared shortcuts with automation turned off. In Shortcuts, touch and hold **HotspotSwitch Wi-Fi**, then tap **Edit**. Tap the blue arrow (›) next to **Is Disconnected**. Turn on the first two switches (**Run After Connection Interruption** and **Is Active**). Turn off **Confirm Before Run**. Check that “Automation is turned off” has disappeared.
 - **iOS 26 or earlier** requires a separate automation. In Shortcuts, choose **Automation → + → Wi-Fi → Any Network → Is Disconnected → Run Immediately → Next**, then select **HotspotSwitch On**.

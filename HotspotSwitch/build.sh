@@ -34,7 +34,7 @@ mkdir -p "$guide"
 for language in "${languages[@]}"; do
     dir="$app/Contents/Resources/$language.lproj"
     mkdir -p "$dir" "$guide/$language"
-    /usr/bin/install -m 644 "$language.lproj/"{InfoPlist.strings,Messages.json} "$dir/"
+    /usr/bin/install -m 644 "$language.lproj/"{InfoPlist.strings,Messages.json,MenuPreview.png} "$dir/"
     /usr/bin/install -m 644 "HookGuide/$language/"{codex-3,claude-2,antigravity-2}.png "$guide/$language/"
 done
 if [[ -z "${KMC_MANUAL_SHORTCUTS:-}" ]]; then

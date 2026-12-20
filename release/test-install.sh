@@ -89,8 +89,8 @@ languages=(en ko ja zh-Hans zh-Hant)
 for lang in "${languages[@]}"; do
     dir="$next/Contents/Resources/$lang.lproj"
     mkdir "$dir"
-    cp "../HotspotSwitch/$lang.lproj/"{InfoPlist.strings,Messages.json} "$dir/"
-    chmod 600 "$dir/"{InfoPlist.strings,Messages.json}
+    cp "../HotspotSwitch/$lang.lproj/"{InfoPlist.strings,Messages.json,MenuPreview.png} "$dir/"
+    chmod 600 "$dir/"{InfoPlist.strings,Messages.json,MenuPreview.png}
     chmod 700 "$dir"
 done
 ln -s Contents/Resources "$next/resources"
@@ -112,13 +112,15 @@ reject
 test ! -e "$app"
 test ! -e "$sandbox/service-called"
 echo '# hook' > "$hook"
-missing="$next/Contents/Resources/zh-Hant.lproj/Messages.json"
-mv "$missing" "$sandbox/held"
-bundle 19
-reject
-test ! -e "$app"
-test ! -e "$sandbox/service-called"
-mv "$sandbox/held" "$missing"
+for file in Messages.json MenuPreview.png; do
+    missing="$next/Contents/Resources/zh-Hant.lproj/$file"
+    mv "$missing" "$sandbox/held"
+    bundle 19
+    reject
+    test ! -e "$app"
+    test ! -e "$sandbox/service-called"
+    mv "$sandbox/held" "$missing"
+done
 bundle 19
 touch "$sandbox/fail"
 reject
@@ -138,6 +140,7 @@ for lang in "${languages[@]}"; do
     test "$(stat -f %Lp "$dir")" = 755
     test "$(stat -f %Lp "$dir/InfoPlist.strings")" = 644
     test "$(stat -f %Lp "$dir/Messages.json")" = 644
+    test "$(stat -f %Lp "$dir/MenuPreview.png")" = 644
 done
 apply
 touch "$app/old-owner"

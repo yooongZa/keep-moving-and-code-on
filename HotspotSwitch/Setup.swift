@@ -430,6 +430,31 @@ struct HookGuide: View {
     }
 }
 
+// A flattened capture makes this illustration inert for pointer, keyboard and VoiceOver.
+struct MenuPreview: View {
+    private static func load(_ language: AppLanguage) -> NSImage? {
+        let root = Bundle.main.bundleURL.pathExtension == "app"
+            ? Bundle.main.resourceURL : URL(fileURLWithPath: ".", isDirectory: true)
+        guard let url = root?.appendingPathComponent(language.rawValue + ".lproj/MenuPreview.png"),
+              let image = NSImage(contentsOf: url), image.isValid else { return nil }
+        return image
+    }
+    static func verifyResources() -> Bool { AppLanguage.allCases.allSatisfy { load($0) != nil } }
+    private static let capture = load(.current)
+
+    var body: some View {
+        if let image = Self.capture {
+            Image(nsImage: image).resizable().scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                .accessibilityLabel(L("Menu preview") + ". " + L("Switch on for 1 hour") + ". " + SleepTimer(seconds: 0).detail)
+                .allowsHitTesting(false)
+        } else {
+            Text(SleepTimer(seconds: 0).detail)
+        }
+    }
+}
+
 struct WelcomeView: View {
     @ObservedObject var model: SettingsModel
     @State var selected: Set<WorkProvider>
@@ -460,31 +485,55 @@ struct WelcomeView: View {
         return L("Your Mac stays awake while your coding agents work.") + " " + sleep
     }
 
+    private var agentSummary: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                Image(systemName: SettingsPage.detection.symbol).foregroundStyle(Color.accentColor)
+                Text(L("Coding agent activity")).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 2)
+                Text(L("Optional")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+            }
+            Text("Codex · Claude Code · Antigravity").font(.callout.weight(.medium))
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
+                GridRow(alignment: .firstTextBaseline) {
+                    Text(L("During tasks")).foregroundStyle(.secondary)
+                    Text(L("Your Mac stays awake."))
+                }
+                GridRow(alignment: .firstTextBaseline) {
+                    Text(L("After all tasks")).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        if model.state.power.graceMinutes > 0 {
+                            Text(L("Your Mac can sleep automatically."))
+                            Text(L("With the lid closed, it waits {0} longer.", GracePeriod.title(model.state.power.graceMinutes)))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(L("Your Mac can sleep right away."))
+                        }
+                    }
+                }
+            }
+            Divider()
+            Text(L("A quick setup in “{0}” connects your coding agents.", SettingsPage.detection.name))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+    }
+
     private var introduction: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             heading(L("Prevent sleep from the menu bar"),
                     model.state.power.serviceReady
-                        ? L("Click “{0}” to open the menu. Use the switch or choose a duration at the top.", L("Get Started"))
+                        ? L("Click “{0}”, then turn on the switch or choose a duration.", L("Get Started"))
                         : L("Use the switch or choose a duration at the top of the menu."))
-            KeepAwakeControls.example
-                .padding(.horizontal, 18).padding(.vertical, 16)
-                .frame(width: 342)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                .frame(maxWidth: .infinity)
+            MenuPreview()
             Label(L("Work continues when the display turns off or the screen saver starts."), systemImage: "moon")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 7) {
-                Label(L("Optional coding agent setup"), systemImage: "chevron.left.forwardslash.chevron.right")
-                    .font(.headline)
-                Text(automaticSleep)
-                Text(L("Connect Codex, Claude Code or Antigravity in “{0}” with a few quick steps.",
-                       L("Automatic task detection"))).foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            agentSummary
         }
     }
 
@@ -494,7 +543,7 @@ struct WelcomeView: View {
         let maxHeight = max(300, (NSScreen.main?.visibleFrame.height ?? 760) - 72)
         return VStack(alignment: .leading, spacing: 14) {
             ViewThatFits(in: .vertical) {
-                introduction.frame(width: 388).fixedSize(horizontal: false, vertical: true)
+                introduction.frame(width: 406).fixedSize(horizontal: false, vertical: true)
                 ScrollView { introduction }
             }
             .frame(maxWidth: .infinity)
@@ -531,7 +580,7 @@ struct WelcomeView: View {
                 }
             }.controlSize(.large)
         }
-        .padding(26).frame(width: 440).frame(maxHeight: maxHeight)
+        .padding(26).frame(width: 458).frame(maxHeight: maxHeight)
         .disabled(busy)
         .onChange(of: model.canGetStarted) { _, ready in
             if awaitingService && ready { model.perform(.getStarted) }
@@ -632,10 +681,7 @@ struct WelcomeView: View {
     @ViewBuilder private var timerExample: some View {
         heading(L("Prevent sleep from the menu bar"),
                 L("Use the switch or choose a duration at the top of the menu."))
-        KeepAwakeControls.example
-            .frame(maxWidth: .infinity)
-            .padding(16)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+        MenuPreview()
         Text(L("Turn off the switch to stop the timer. Automatic task detection stays on if you enabled it."))
             .fixedSize(horizontal: false, vertical: true)
     }

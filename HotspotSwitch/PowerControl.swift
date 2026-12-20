@@ -188,6 +188,27 @@ struct PowerSnapshot: Equatable {
     var serviceReady: Bool {
         hook == .integrated && ["idle", "active", "expired", "arming"].contains(service)
     }
+
+    // The command writes the timer first. The service then changes SleepDisabled
+    // and publishes its status separately. Sample on the worker queue only.
+    static func waitForTimerUpdate(keepOnAC: Bool, read: () -> PowerSnapshot = { PowerSnapshot.read() },
+                                   pause: () -> Void = { Thread.sleep(forTimeInterval: 0.05) }) {
+        for _ in 0..<24 {
+            let sample = read()
+            guard sample.serviceReady, sample.stateReadable, !sample.paused else { return }
+            if sample.manualSeconds != 0 {
+                if sample.service == "active", sample.disabled == true { return }
+            } else if sample.service == "active" {
+                // A closed lid may still be protected by a task, grace period or AC.
+                if sample.disabled == true, sample.lidClosed == true,
+                   sample.active > 0 || sample.seconds > 0 || (keepOnAC && sample.externalPowerConnected == true) { return }
+            } else if sample.service != "arming", sample.disabled == false {
+                return
+            }
+            pause()
+        }
+    }
+
     func expiring(at now: TimeInterval) -> Int? {
         guard let deadline = nextExpiry, active > 0, !paused, manualSeconds != -1,
               deadline > now, deadline - now <= 600, manualSeconds < 3600 else { return nil }

@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 
 @MainActor
@@ -15,6 +14,11 @@ final class SettingsModel: ObservableObject {
     var reviewingGuide: Bool { guideMode == .review }
     @Published var page: SettingsPage = .power { didSet { updateMonitoring() } }
     @Published private(set) var state: SettingsState
+    // Keep only the sleep controls on the last confirmed frame during a command.
+    // The rest of the window and all action guards continue to use live state.
+    private var timerPresentation: SettingsState?
+    var sleepState: SettingsState { timerPresentation ?? state }
+    var changingTimer: Bool { timerPresentation != nil }
     private let read: () -> SettingsState
     private let handle: (SettingsAction) -> Void
     private let approvals: CodexApprovalMonitor?
@@ -22,6 +26,7 @@ final class SettingsModel: ObservableObject {
     private var scope: CodexApprovalScope?
     private var approvalInvalidated = false
     var windowOpen = false { didSet { updateMonitoring() } }
+    var hotspotVisible: Bool { windowOpen && page == .hotspot }
 
     init(read: @escaping () -> SettingsState, handle: @escaping (SettingsAction) -> Void,
          approvals: CodexApprovalMonitor? = nil) {
@@ -32,7 +37,7 @@ final class SettingsModel: ObservableObject {
     }
     private func updateMonitoring() {
         guard let approvals else { return }
-        let visible = showWelcome ? guideStep == 4 && guideConnected.contains(.codex) : page == .power
+        let visible = showWelcome ? guideStep == 4 && guideConnected.contains(.codex) : page == .detection
         let enabled = windowOpen && visible && state.detects(.codex)
             && state.hookStatus["codex"] == "ready" && state.power.codexHistory != "checking"
         guard enabled != observing else { return }
@@ -54,6 +59,9 @@ final class SettingsModel: ObservableObject {
     func revalidateApprovals() { approvals?.revalidate() }
     func refresh(recovered: Bool = false) {
         var next = read()
+        if !next.busy || !next.power.serviceReady || !next.power.stateReadable || next.installing || next.power.paused {
+            timerPresentation = nil
+        }
         if recovered { approvalInvalidated = false }
         if approvals != nil { next.codexScope = scope }
         if approvalInvalidated && next.detects(.codex) && next.power.codexHistory != "checking" {
@@ -101,8 +109,15 @@ final class SettingsModel: ObservableObject {
         guideConnected.formUnion(requested.subtracting(failed))
         guideFailed = failed
     }
+    func select(_ target: SettingsPage) {
+        if target != .hotspot && state.editingPhone && !state.savingPhone { perform(.editPhone(false)) }
+        page = target
+    }
+
     func perform(_ action: SettingsAction) {
+        if case .manual = action, state.busy || changingTimer { return }
         handle(action)
+        if case .manual = action { timerPresentation = state }
         // A permission prompt or confirmation may have been cancelled.
         refresh()
     }
@@ -151,16 +166,111 @@ struct StatusMenu: View {
     }
 
     @ViewBuilder private var overview: some View {
+        SleepControls(model: model, showManual: $showManual, open: { select($0) })
+            .padding(.horizontal, 18).padding(.vertical, 16)
+        if let minutes = s.power.expiring(at: Date().timeIntervalSince1970) {
+            separator
+            VStack(alignment: .leading, spacing: 7) {
+                Text(L("Without activity, task detection ends in {0} min.", "\(minutes)"))
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(L("Stay awake for one hour")) { model.perform(.manual(.extend)) }
+                    .disabled(!s.allowsManual(.extend))
+                    .accessibilityIdentifier("extend-work")
+            }.padding(12)
+        }
+        separator
+        VStack(spacing: 0) {
+            row(.detection, s.detectionDetail)
+            row(.hotspot, s.hotspot == nil ? nil : s.menuNetwork)
+            if let screen = s.menuRemote { row(.remote, screen) }
+        }
+        .padding(.horizontal, 7).padding(.vertical, 6)
+        separator
+        HStack(spacing: 5) {
+            Button { select(nil) } label: { command("gearshape", L("Settings…"), "⌘,") }
+                .keyboardShortcut(",", modifiers: .command)
+                .accessibilityIdentifier("open-settings")
+            Spacer(minLength: 0)
+            Button(action: quit) { command("power", L("Quit"), "⌘Q") }
+                .keyboardShortcut("q", modifiers: .command)
+                .disabled(s.busy)
+                .accessibilityIdentifier("quit-app")
+        }
+        .buttonStyle(StatusButton())
+        .padding(7)
+    }
+
+    private var separator: some View { Divider().padding(.horizontal, 17) }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 16))
+            .frame(width: 19).foregroundStyle(.secondary).accessibilityHidden(true)
+    }
+
+    private func command(_ icon: String, _ title: String, _ shortcut: String) -> some View {
+        HStack(spacing: 10) {
+            symbol(icon)
+            Text(title).font(.system(size: 14))
+            Text(shortcut).font(.system(size: 12.5)).foregroundStyle(.secondary).accessibilityHidden(true)
+        }.padding(.horizontal, 12).frame(minHeight: 35)
+    }
+
+    private func row(_ page: SettingsPage, _ value: String?) -> some View {
+        Button { select(page) } label: {
+            HStack(spacing: 11) {
+                symbol(page.symbol)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(page.name).font(.system(size: 14, weight: .medium))
+                    if let value {
+                        Text(value).font(.system(size: 12)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.bold())
+                    .foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
+        }
+        .buttonStyle(StatusButton())
+        .help(L("Open {0} settings", page.name))
+        .accessibilityIdentifier("status-\(page.rawValue)")
+    }
+
+}
+
+// The menu and the first settings tab share the same switch, presets and protection status.
+private struct SleepControls: View {
+    @ObservedObject var model: SettingsModel
+    @Binding var showManual: Bool
+    var open: ((SettingsPage) -> Void)?
+    private var s: SettingsState { model.sleepState }
+
+    var body: some View {
         VStack(spacing: 13) {
             if showsPowerStatus {
-                Button { select(.power) } label: {
-                    PowerSummary(header: s.header)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                if let open {
+                    Button { open(s.header.page) } label: {
+                        PowerSummary(header: s.header)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("Open {0} settings", s.header.page.name))
+                    .accessibilityIdentifier("power-summary")
+                } else {
+                    HStack(spacing: 10) {
+                        PowerSummary(header: s.header)
+                        Spacer(minLength: 0)
+                        if s.header.page == .detection {
+                            Button(SettingsPage.detection.name) { model.select(.detection) }
+                        } else if let button = s.powerButton {
+                            Button(button) { model.perform(.power) }
+                        } else if s.busy || s.installing {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
-                .help(L("Open Keep Awake settings"))
-                .accessibilityIdentifier("power-summary")
             }
             if s.hasInactiveTimer {
                 HStack {
@@ -181,43 +291,15 @@ struct StatusMenu: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if s.power.paused && s.canConfigure && s.power.serviceReady {
-                Button(L("Resume Keep Awake")) { model.perform(.power) }
-            } else if !s.canStart && !s.timerSet && !s.busy && !s.installing && s.header.style == .attention {
-                Button(L("Open Keep Awake settings")) { select(.power) }
+            if let open {
+                if s.power.paused && s.canConfigure && s.power.serviceReady {
+                    Button(L("Resume Keep Awake")) { model.perform(.power) }
+                } else if !s.canStart && !s.timerSet && !s.busy && !s.installing && s.header.style == .attention {
+                    Button(L("Open {0} settings", SettingsPage.power.name)) { open(.power) }
+                }
             }
         }
-        .padding(.horizontal, 18).padding(.vertical, 16)
-        if let minutes = s.power.expiring(at: Date().timeIntervalSince1970) {
-            separator
-            VStack(alignment: .leading, spacing: 7) {
-                Text(L("Without activity, task detection ends in {0} min.", "\(minutes)"))
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(L("Stay awake for one hour")) { model.perform(.manual(.extend)) }
-                    .disabled(!s.allowsManual(.extend))
-                    .accessibilityIdentifier("extend-work")
-            }.padding(12)
-        }
-        separator
-        VStack(spacing: 0) {
-            row(.power, "chevron.left.forwardslash.chevron.right", L("Automatic task detection"), s.detectionDetail)
-            row(.hotspot, "personalhotspot", L("iPhone hotspot"), s.hotspot == nil ? nil : s.menuNetwork)
-            if let screen = s.menuRemote { row(.remote, "display", L("Remote display"), screen) }
-        }
-        .padding(.horizontal, 7).padding(.vertical, 6)
-        separator
-        HStack(spacing: 5) {
-            Button { select(nil) } label: { command("gearshape", L("Settings…"), "⌘,") }
-                .keyboardShortcut(",", modifiers: .command)
-                .accessibilityIdentifier("open-settings")
-            Spacer(minLength: 0)
-            Button(action: quit) { command("power", L("Quit"), "⌘Q") }
-                .keyboardShortcut("q", modifiers: .command)
-                .disabled(s.busy)
-                .accessibilityIdentifier("quit-app")
-        }
-        .buttonStyle(StatusButton())
-        .padding(7)
+        .allowsHitTesting(!model.changingTimer)
     }
 
     private var showsPowerStatus: Bool {
@@ -228,59 +310,13 @@ struct StatusMenu: View {
         case .attention, .pending, .safety: return true
         }
     }
-
-    private var separator: some View { Divider().padding(.horizontal, 17) }
-
-    private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 16))
-            .frame(width: 19).foregroundStyle(.secondary).accessibilityHidden(true)
-    }
-
-    private func command(_ icon: String, _ title: String, _ shortcut: String) -> some View {
-        HStack(spacing: 10) {
-            symbol(icon)
-            Text(title).font(.system(size: 14))
-            Text(shortcut).font(.system(size: 12.5)).foregroundStyle(.secondary).accessibilityHidden(true)
-        }.padding(.horizontal, 12).frame(minHeight: 35)
-    }
-
-    private func row(_ page: SettingsPage, _ icon: String, _ title: String, _ value: String?) -> some View {
-        Button { select(page) } label: {
-            HStack(spacing: 11) {
-                symbol(icon)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 14, weight: .medium))
-                    if let value {
-                        Text(value).font(.system(size: 12)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.bold())
-                    .foregroundStyle(.tertiary).accessibilityHidden(true)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
-        }
-        .buttonStyle(StatusButton())
-        .help(L("Open {0} settings", page.name))
-        .accessibilityIdentifier("status-\(page.rawValue)")
-    }
-
 }
 
-// Onboarding renders the same SwiftUI controls without access to the live action handler.
 struct KeepAwakeControls: View {
     let timer: SleepTimer
     let canExtend: Bool
     let choose: (ManualMode) -> Void
     let custom: () -> Void
-
-    static var example: some View {
-        KeepAwakeControls(timer: SleepTimer(seconds: 0), canExtend: false, choose: { _ in }, custom: {})
-            .allowsHitTesting(false)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(L("Menu preview") + ". " + L("Switch on for 1 hour") + ". " + SleepTimer(seconds: 0).detail)
-    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -517,41 +553,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     let model: SettingsModel
     private(set) var window: NSWindow?
     private var timer: Timer?
-    private var pageChange: AnyCancellable?
-    private var userResized = false
     private var showingFirstRun = false
+    static let defaultSize = NSSize(width: 520, height: 528)
+
     init(_ model: SettingsModel) {
         self.model = model
         super.init()
-        pageChange = model.$page.removeDuplicates().sink { [weak self] page in
-            self?.sizeForPage(page)
-        }
     }
-
-    private func height(for page: SettingsPage) -> CGFloat {
-        switch page {
-        case .power: return 494
-        case .hotspot: return 468
-        case .remote: return model.state.power.lidClosed == true || !model.state.remoteEnabled ? 406 : 348
-        }
-    }
-
-    // Keep the title bar still on tab changes. A manual resize takes precedence
-    // for the lifetime of this settings window, including later openings.
-    private func sizeForPage(_ page: SettingsPage) {
-        guard let panel = window, !showingFirstRun, !userResized, !panel.inLiveResize else { return }
-        let old = panel.frame
-        var content = panel.contentRect(forFrameRect: old)
-        content.size.height = height(for: page)
-        var frame = panel.frameRect(forContentRect: content)
-        frame.origin.y = old.maxY - frame.height
-        panel.setFrame(panel.constrainFrameRect(frame, to: panel.screen), display: true)
-    }
-    func windowWillStartLiveResize(_ notification: Notification) { userResized = true }
 
     func show(_ page: SettingsPage?) {
         model.refresh()
-        if let page { model.page = page }
+        if let page { model.select(page) }
         if model.showWelcome && model.guideMode == .firstRun && !showingFirstRun {
             // Keep optional tools and permissions out of sight until requested.
             window?.close()
@@ -576,13 +588,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             panel.backgroundColor = .windowBackgroundColor
             panel.contentMinSize = NSSize(width: 438, height: 320)
             panel.contentMaxSize = NSSize(width: 690, height: 800)
-            panel.setContentSize(NSSize(width: 468, height: height(for: model.page)))
+            panel.setContentSize(Self.defaultSize)
             panel.center()
             panel.delegate = self
             window = panel
         }
         if timer == nil {
-            let t = Timer(timeInterval: 2, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+            let t = Timer(timeInterval: 1, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
             t.tolerance = 0.25
             RunLoop.main.add(t, forMode: .common)
             timer = t
@@ -612,13 +624,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             showingFirstRun = false
             window = nil
         }
-        if model.state.editingPhone { model.perform(.editPhone(false)) }
+        if model.state.editingPhone && !model.state.savingPhone { model.perform(.editPhone(false)) }
     }
 }
 
 struct SettingsContent: View {
     @ObservedObject var model: SettingsModel
     @State private var showsPhoneSetup = false
+    @State private var showManual = false
     @State private var advanced = false
     private var s: SettingsState { model.state }
     @Environment(\.colorScheme) private var scheme
@@ -627,45 +640,49 @@ struct SettingsContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 3) {
+            HStack(alignment: .top, spacing: 4) {
                 ForEach(SettingsPage.allCases) { page in
                     let selected = page == model.page
-                    Button {
-                        if page != .hotspot && s.editingPhone { model.perform(.editPhone(false)) }
-                        model.page = page
-                    } label: {
-                        Label(page.name, systemImage: page.symbol)
-                            .font(.system(size: 13, weight: selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? Color.primary : Color.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                            .contentShape(Rectangle())
-                            .background {
-                                if selected {
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(scheme == .dark ? Color.white.opacity(0.15) : Color.white)
-                                        .shadow(color: .black.opacity(0.10), radius: 2, y: 1)
-                                }
+                    Button { model.select(page) } label: {
+                        VStack(spacing: 5) {
+                            Image(systemName: page.symbol)
+                                .font(.system(size: 18, weight: .medium))
+                                .frame(height: 22).accessibilityHidden(true)
+                            ViewThatFits(in: .horizontal) {
+                                Text(page.name).fixedSize()
+                                Text(page == .hotspot ? L("iPhone\nhotspot") : page.name)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
+                            .font(.system(size: 12, weight: .medium))
+                        }
+                        .padding(.horizontal, 4).padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                        .background(Color.accentColor.opacity(selected ? 0.13 : 0),
+                                    in: RoundedRectangle(cornerRadius: 11))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(page.name)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("tab-\(page.rawValue)")
                 }
             }
-            .padding(3)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
-            .padding(.horizontal, 22).padding(.top, 10).padding(.bottom, 4)
-
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 17) {
+                VStack(alignment: .leading, spacing: 14) {
                     switch model.page {
                     case .power: power
+                    case .detection: detection
                     case .hotspot: hotspot
                     case .remote: remote
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22).padding(.vertical, 18)
+                .padding(.horizontal, 22).padding(.vertical, 16)
             }
             .id(model.page)
             Divider()
@@ -721,9 +738,13 @@ struct SettingsContent: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: model.page, initial: true) { _, page in
+            if page != .power { showManual = false }
             if page == .hotspot && s.hotspot == nil && !s.editingPhone && s.allowed {
                 model.perform(.editPhone(true))
             }
+        }
+        .onChange(of: s.canStart) { _, canStart in
+            if !canStart { showManual = false }
         }
         .sheet(isPresented: $model.showWelcome) {
             WelcomeView(model: model, selected: model.initialTools).interactiveDismissDisabled()
@@ -732,61 +753,30 @@ struct SettingsContent: View {
     }
 
     @ViewBuilder private var power: some View {
-        if [.paused, .safety, .attention, .pending].contains(s.header.style) {
-            HStack(spacing: 10) {
-                PowerSummary(header: s.header)
-                Spacer(minLength: 0)
-                if let button = s.powerButton {
-                    Button(button) { model.perform(.power) }
-                } else if s.busy || s.installing {
-                    ProgressView().controlSize(.small)
-                }
+        if showManual && s.canStart {
+            ManualPanel(back: { showManual = false }) { mode in
+                showManual = false
+                model.perform(.manual(mode))
             }
-        }
-        if let message = s.message {
-            Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        group(L("Automatic task detection")) {
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
-                ForEach(WorkProvider.allCases, id: \.self) { tool in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Toggle(tool.name, isOn: Binding(
-                            get: { s.detects(tool) },
-                            set: { model.perform(.provider(tool, $0)) }))
-                            .toggleStyle(.checkbox)
-                            .help(tool == .codex ? SettingsState.codexHistoryNotice :
-                                  (s.missingProviders.contains(tool) ? L("Select to add task hooks.") : tool.name))
-                            .accessibilityIdentifier("detect-" + tool.rawValue)
-                        Text(s.detectionStatus(tool)).font(.caption).foregroundStyle(.secondary)
-                            .padding(.leading, 20)
-                    }
-                }
+        } else {
+            SleepControls(model: model, showManual: $showManual)
+            if model.sleepState.canStart || model.sleepState.header.style == .timer {
+                Label(L("Work continues when the display turns off or the screen saver starts."), systemImage: "moon")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 14).padding(.vertical, 13)
-            .disabled(!s.canConfigure)
-            if !s.guideTools.isEmpty {
-                Divider().padding(.leading, 14)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L("Tool setup and verification")).font(.headline).accessibilityAddTraits(.isHeader)
-                    if s.guideTools.contains(where: { s.taskTrial($0) == .waiting }) {
-                        Text(SettingsState.detectionPurpose).font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HookGuide(model: model, tools: s.guideTools)
-                }
-                .padding(.top, 10)
-                .padding(.horizontal, 14).padding(.bottom, 12)
-                .accessibilityIdentifier("hook-guide")
+            if let message = s.message {
+                Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Divider().padding(.leading, 14)
-            GracePicker(minutes: s.power.graceMinutes) { model.perform(.grace($0)) }
-                .disabled(!s.canConfigure)
-            Divider().padding(.leading, 14)
-            setting(L("Stay awake on power without a task"),
-                on: s.keepOnAC, action: SettingsAction.keepOnAC)
+            Divider()
+            setting(L("Stay awake on power without a task"), hint: L("Only applies while the lid is closed."),
+                    on: s.keepOnAC, action: SettingsAction.keepOnAC)
                 .disabled(s.power.lidClosed != false || !s.canConfigure)
-                .help(L("Only applies while the lid is closed."))
+                .background(surface, in: RoundedRectangle(cornerRadius: 12))
+            protectionOptions
         }
+    }
+
+    private var protectionOptions: some View {
         HStack(alignment: .top) {
             Text(L("Protection stops if the Mac overheats or the battery drops below 20%."))
                 .font(.callout).foregroundStyle(.secondary)
@@ -811,47 +801,130 @@ struct SettingsContent: View {
         }
     }
 
-    @ViewBuilder private var hotspot: some View {
-        if s.hotspot == nil || s.editingPhone {
-            summary(L("Remember my hotspot"),
-                    detail: L("Connect to your iPhone once in the Mac Wi-Fi menu."),
-                    icon: "personalhotspot", color: .blue) {
-                if s.editingPhone && s.hotspot != nil {
-                    Button(L("Cancel")) { model.perform(.editPhone(false)) }.disabled(s.savingPhone)
+    @ViewBuilder private var detection: some View {
+        summary(SettingsPage.detection.name, detail: s.power.active > 0 ? s.detectionDetail :
+                    L("Choose which coding agents can keep your Mac awake while they work."),
+                icon: SettingsPage.detection.symbol, color: .blue) { EmptyView() }
+        if let message = s.message {
+            Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if !s.power.serviceReady || s.power.paused {
+            Button { model.select(.power) } label: {
+                PowerSummary(header: s.header)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .help(L("Open {0} settings", SettingsPage.power.name))
+        }
+        card {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
+                ForEach(WorkProvider.allCases, id: \.self) { tool in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle(tool.name, isOn: Binding(
+                            get: { s.detects(tool) },
+                            set: { model.perform(.provider(tool, $0)) }))
+                            .toggleStyle(.checkbox)
+                            .help(tool == .codex ? SettingsState.codexHistoryNotice :
+                                  (s.missingProviders.contains(tool) ? L("Select to add task hooks.") : tool.name))
+                            .accessibilityIdentifier("detect-" + tool.rawValue)
+                        Text(s.detectionStatus(tool)).font(.caption).foregroundStyle(.secondary)
+                            .padding(.leading, 20)
+                    }
                 }
             }
-            group(L("Personal Hotspot")) {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !s.editingPhone || !s.allowed {
-                        Text(s.allowed ? L("Confirm the connected iPhone name before saving.") : L("Allow location access to read your current Wi-Fi name."))
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        Button(s.allowed ? L("Check current Wi-Fi") : L("Allow location access…")) {
-                            model.perform(s.editingPhone ? .location : .editPhone(true))
-                        }.buttonStyle(.borderedProminent)
-                    } else {
-                        HStack {
-                            Text(L("Current Wi-Fi")).foregroundStyle(.secondary)
-                            Spacer()
-                            Text(s.currentLink.network?.name ?? L("Checking…"))
-                                .lineLimit(1).truncationMode(.middle).fontWeight(.semibold)
-                        }
-                        if let error = s.phoneError {
-                            Text(error).foregroundStyle(.orange)
-                        } else {
-                            Text(L("Check your iPhone’s name before saving. Auto-join uses cellular data."))
-                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
+            .padding(.horizontal, 14).padding(.vertical, 13)
+            .disabled(!s.canConfigure)
+            Divider().padding(.leading, 14)
+            GracePicker(minutes: s.power.graceMinutes) { model.perform(.grace($0)) }
+                .disabled(!s.canConfigure)
+            if !s.guideTools.isEmpty {
+                Divider().padding(.leading, 14)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("Tool setup and verification")).font(.headline).accessibilityAddTraits(.isHeader)
+                    if s.guideTools.contains(where: { s.taskTrial($0) == .waiting }) {
+                        Text(SettingsState.detectionPurpose).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HookGuide(model: model, tools: s.guideTools)
+                }
+                .padding(.top, 10)
+                .padding(.horizontal, 14).padding(.bottom, 12)
+                .accessibilityIdentifier("hook-guide")
+            }
+        }
+        if s.canFinish {
+            Button(L("Mark tasks as finished…")) { model.perform(.finish) }
+        }
+    }
+
+    private func registrationStep<Content: View>(_ number: Int, _ title: String, complete: Bool = false,
+                                                  @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: complete ? "checkmark.circle.fill" : "\(number).circle.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(complete ? .green : (number == 1 || s.allowed ? Color.accentColor : .secondary))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+    }
+
+    @ViewBuilder private var registration: some View {
+        summary(SettingsPage.hotspot.name, detail: L("Register the iPhone your Mac should use on the go."),
+                icon: SettingsPage.hotspot.symbol, color: .blue) {
+            if s.editingPhone && s.hotspot != nil {
+                Button(L("Cancel")) { model.perform(.editPhone(false)) }.disabled(s.savingPhone)
+            }
+        }
+        card {
+            registrationStep(1, s.allowed ? L("Location access allowed") : L("Check the Wi-Fi name"), complete: s.allowed) {
+                if !s.allowed {
+                    Text(L("Allow location access to read your current Wi-Fi name."))
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button(L("Allow location access…")) {
+                        model.perform(s.editingPhone ? .location : .editPhone(true))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("allow-location")
+                }
+            }
+            Divider().padding(.leading, 46)
+            registrationStep(2, L("Remember my hotspot")) {
+                Text(L("Join your iPhone from the Mac Wi-Fi menu, then confirm its name."))
+                    .font(.callout).foregroundStyle(.secondary)
+                if s.allowed && !s.editingPhone {
+                    Button(L("Check current Wi-Fi")) { model.perform(.editPhone(true)) }
+                } else if s.allowed {
+                    HStack {
+                        Text(s.registrationNetwork).lineLimit(1).truncationMode(.middle).fontWeight(.medium)
+                        Spacer(minLength: 4)
                         let candidate = s.candidate
                         Button(L("Use this hotspot")) {
                             if let candidate { model.perform(.remember(candidate)) }
                         }
                         .buttonStyle(.borderedProminent).disabled(candidate == nil || s.savingPhone)
                         .accessibilityIdentifier("remember-hotspot")
+                    }.padding(.top, 2)
+                    if let error = s.phoneError {
+                        Text(error).font(.callout).foregroundStyle(.orange)
+                    } else if s.candidate != nil {
+                        Text(L("Auto-join uses cellular data.")).font(.callout).foregroundStyle(.secondary)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                }
             }
+        }
+    }
+
+    @ViewBuilder private var hotspot: some View {
+        if s.hotspot == nil || s.editingPhone {
+            registration
         } else {
-            summary(s.networkTitle, detail: s.networkDetail, icon: "personalhotspot", color: .blue) {
+            summary(s.networkTitle, detail: s.networkDetail, icon: SettingsPage.hotspot.symbol, color: .blue) {
                 if !s.allowed && s.automatic {
                     Button(L("Location access…")) { model.perform(.location) }
                 } else if s.automatic {
@@ -885,15 +958,25 @@ struct SettingsContent: View {
             }
         }
         Button { showsPhoneSetup = true } label: {
-            Label(L("Set up iPhone automation"), systemImage: "qrcode.viewfinder")
-        }.buttonStyle(.link).help(PhoneShortcut.automation.guide.summary).accessibilityIdentifier("iphone-automation")
+            HStack(spacing: 12) {
+                Image(systemName: "qrcode.viewfinder").font(.system(size: 21)).foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("Set up iPhone automation")).font(.headline)
+                    Text(PhoneShortcut.automation.guide.summary).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 12).padding(.horizontal, 14)
+            .background(surface, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(StatusButton()).accessibilityIdentifier("iphone-automation")
     }
 
     @ViewBuilder private var remote: some View {
-        if s.power.lidClosed == true || !s.remoteEnabled {
-            summary(s.remoteTitle, detail: s.remoteStatus, icon: "display",
-                    color: s.remoteEnabled ? .indigo : .secondary) { EmptyView() }
-        }
+        summary(s.remoteTitle, detail: s.remoteStatus, icon: SettingsPage.remote.symbol,
+                color: s.remoteEnabled ? .indigo : .secondary) { EmptyView() }
         group(L("Virtual display")) {
             setting(L("Prepare a display when the lid closes"), on: s.remoteEnabled, action: SettingsAction.remote)
             Divider().padding(.leading, 14)
@@ -932,10 +1015,14 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title).font(.system(size: 13, weight: .semibold)).padding(.leading, 3)
                 .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0, content: rows)
-                .background(surface, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(outline, lineWidth: 1))
+            card(rows)
         }
+    }
+    private func card<Content: View>(@ViewBuilder _ rows: () -> Content) -> some View {
+        VStack(spacing: 0, content: rows)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(outline, lineWidth: 1))
     }
     private func symbol(_ name: String) -> some View {
         Image(systemName: name).font(.system(size: 15)).foregroundStyle(.secondary)
@@ -987,7 +1074,11 @@ private struct GracePicker: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "clock").foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(L("Keep awake after tasks"))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L("Keep awake after tasks"))
+                Text(L("Applies after the last task ends with the lid closed."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(.vertical, 10)
             Spacer(minLength: 4)
             Picker(L("Keep awake after tasks"), selection: selection) {
                 ForEach(choices, id: \.self) { value in
