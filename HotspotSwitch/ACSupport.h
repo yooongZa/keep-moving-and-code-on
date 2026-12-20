@@ -6,14 +6,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (int)angle;
 @end
 
-@interface HSACAssertion : NSObject
-- (BOOL)renew;
+@interface HSIdleAssertion : NSObject
 - (BOOL)renewIdle;
 - (void)releaseRequest;
 @end
 
 // Single byte, nonblocking, to the same protected pipe used by the Codex worker.
-BOOL HSSendACRequest(uint8_t byte);
 // Temporary work lease just before closure. The worker rechecks actual lid
 // and manual timer state under its event lock when the motion ends.
 BOOL HSBeginWorkClosure(void);

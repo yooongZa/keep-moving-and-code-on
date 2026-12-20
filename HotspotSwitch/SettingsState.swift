@@ -26,7 +26,7 @@ enum SettingsAction: Equatable {
     case power, finish, automatic(Bool), workOnly(Bool), wifiMenu(Bool), remote(Bool)
     case manual(ManualMode), provider(WorkProvider, Bool), grace(Int)
     case launchAtLogin(Bool), refreshHooks
-    case location, check, login, log, keepOnAC(Bool), editPhone(Bool), remember(WiFi), forget
+    case location, check, login, log, editPhone(Bool), remember(WiFi), forget
     case getStarted, welcome(Set<WorkProvider>), finishGuide(Bool), skipSetup, remove, updateService, updateApp
 }
 
@@ -63,7 +63,11 @@ struct SleepTimer {
     let seconds: Int
     var isOn: Bool { seconds != 0 }
     var switchMode: ManualMode { isOn ? .stop : .timed(60) }
-    var title: String { isOn ? L("Keeping Mac awake") : L("Prevent sleep") }
+    var title: String { L("Prevent sleep") }
+    var subtitle: String {
+        if let clock { return L("{0} left", clock) }
+        return isOn ? L("Until stopped") : L("Switch on for 1 hour")
+    }
     var clock: String? {
         guard seconds > 0 else { return nil }
         return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
@@ -173,7 +177,6 @@ struct SettingsState: Equatable {
         }
     }
     var power: PowerSnapshot
-    var powerSource: String
     var busy = false
     var installing = false
     var missingProviders: Set<WorkProvider> = []
@@ -298,7 +301,6 @@ struct SettingsState: Equatable {
     var savingPhone = false
     var phoneError: String?
     var lidSensorReady = true
-    var keepOnAC = true
     var updateAvailable = false
     var serviceUpdate = false
     var connectedToPhone: Bool { hotspot != nil && currentLink.network == hotspot }
@@ -350,10 +352,6 @@ struct SettingsState: Equatable {
                     ? L("Your Mac stays awake until you stop the timer.") : L("{0} left on the timer.", remaining))
             }
             if power.lidClosed == true {
-                // Power alone can keep a closed laptop awake even after grace ends.
-                if (keepOnAC && power.externalPowerConnected == true) {
-                    return PowerHeader(.active, L("Ready to work"), L("Your Mac stays awake while plugged in."))
-                }
                 if power.active > 0 {
                     return PowerHeader(.active, L("Working on the go"), power.graceMinutes == 0
                         ? L("Your Mac can sleep when the task ends.")
@@ -378,7 +376,7 @@ struct SettingsState: Equatable {
                 return PowerHeader(.pending, L("Preparing Keep Awake"), L("Checking the manual timer."))
             }
             if power.lidClosed == true {
-                if power.active > 0 || (keepOnAC && power.externalPowerConnected == true) || power.seconds > 0 {
+                if power.active > 0 || power.seconds > 0 {
                     return PowerHeader(.attention, L("Check Keep Awake"), L("Open the lid and check “{0}” settings.", SettingsPage.power.name))
                 }
                 return uncertainTasks ?? PowerHeader(.paused, L("Sleep allowed"), L("No active tasks. Your Mac can sleep."))
@@ -391,9 +389,6 @@ struct SettingsState: Equatable {
                 return PowerHeader(.attention, L("Check Keep Awake"), L("Automatic protection failed. Use the switch to prevent sleep."))
             }
             if power.active > 0 { return PowerHeader(.ready, L("Ready to go"), L("Your tasks can continue with the lid closed.")) }
-            if (keepOnAC && power.externalPowerConnected == true) {
-                return PowerHeader(.ready, L("Ready to go"), L("Stays awake with the lid closed while plugged in."))
-            }
             return uncertainTasks ?? PowerHeader(.ready, L("Ready to go"), L("No active tasks. Your Mac can sleep."))
         case "arming": return PowerHeader(.pending, L("Preparing Keep Awake"), power.status)
         case "preexisting": return PowerHeader(.attention, L("Check sleep settings"), power.status)
@@ -406,7 +401,7 @@ struct SettingsState: Equatable {
             let names = WorkProvider.allCases.filter { power.activeProviders.contains($0) }.map(\.name)
             return names.isEmpty ? L("Checking") : names.joined(separator: " · ")
         }
-        if power.lidClosed == true && ((keepOnAC && power.externalPowerConnected == true) || power.seconds > 0) { return nil }
+        if power.lidClosed == true && power.seconds > 0 { return nil }
         if let status = uncertainTasks { return status.style == .pending ? L("Checking") : L("Needs attention") }
         return L("None")
     }
@@ -416,11 +411,13 @@ struct SettingsState: Equatable {
     }
     var canConfigure: Bool { power.hook == .integrated && !busy && !installing }
     var canStart: Bool {
-        canConfigure && !power.acPaused && power.manualSeconds == 0 &&
+        canConfigure && !power.protectionPaused && power.manualSeconds == 0 &&
             ["active", "arming", "idle", "expired"].contains(power.service)
     }
 
-    // The switch controls a timer, never the independent lid or AC policies.
+    // A duration button replaces the deadline in one command. The switch
+    // only starts or stops the timer, independently of detected tasks.
+    var canChooseDuration: Bool { canStart || (canConfigure && header.style == .timer) }
     var timerSet: Bool { power.manualSeconds != 0 }
     var hasInactiveTimer: Bool { timerSet && header.style != .timer }
     var timer: SleepTimer { SleepTimer(seconds: power.manualSeconds) }
@@ -432,33 +429,56 @@ struct SettingsState: Equatable {
         case .stop: return canConfigure && timerSet
         case .extend: return canConfigure && power.serviceReady && power.expiring(at: now) != nil
         case .add30, .add60:
-            return canConfigure && power.serviceReady && !power.acPaused &&
+            return canConfigure && power.serviceReady && !power.protectionPaused &&
                 (1..<86400).contains(power.manualSeconds)
-        case .timed(let minutes): return canStart && (1...1440).contains(minutes)
-        case .unlimited: return canStart
+        case .timed(let minutes): return canChooseDuration && (1...1440).contains(minutes)
+        case .unlimited: return canChooseDuration
         }
     }
 
-    var automaticDetail: String? {
-        guard [.ready, .timer, .active, .grace].contains(header.style) else { return nil }
-        if power.lidClosed == true {
-            guard powerOn else { return nil }
-            if keepOnAC && power.externalPowerConnected == true { return L("Your Mac stays awake while plugged in.") }
-            if power.active > 0 { return L("Detected tasks are keeping your Mac awake.") }
-            if power.seconds > 0 { return L("After task · {0} min left", "\((power.seconds + 59) / 60)") }
-        } else if power.lidClosed == false && lidSensorReady {
-            if power.idleProtectionActive && !timerSet { return L("Detected tasks are keeping your Mac awake.") }
-            if power.active > 0 {
-                return timerSet ? L("Automatic task detection stays on when you turn off the switch.")
-                    : L("Sleep is prevented automatically when you close the lid during a task.")
-            }
-            if keepOnAC && power.externalPowerConnected == true { return L("Stays awake with the lid closed while plugged in.") }
+    // The one-hour preset also covers expiring tasks, without inserting
+    // another panel into the menu when the timer starts or stops.
+    func preset(_ minutes: Int, now: TimeInterval = Date().timeIntervalSince1970) -> ManualMode {
+        minutes == 60 && allowsManual(.extend, now: now) ? .extend : .timed(minutes)
+    }
+
+    var detectionBadge: String? {
+        if let warning = uncertainTasks, power.seconds == 0 {
+            return warning.style == .pending ? L("Checking") : L("Needs attention")
         }
-        return nil
+        guard canDescribeDetection, power.active > 0 || !guideTools.isEmpty else { return nil }
+        return detectionDetail
+    }
+
+    private var canDescribeDetection: Bool {
+        // A live service can still be idle, starting up or out of sync with
+        // the actual sleep setting. Never contradict the power warning.
+        switch header.style {
+        case .attention, .pending, .safety: return false
+        case .ready, .active, .timer, .grace, .paused:
+            return !power.protectionPaused && lidSensorReady &&
+                !(power.canProtectIdleTask && power.idleSleepPrevented == false) &&
+                !(power.active == 0 && power.seconds > 0)
+        }
+    }
+
+    var detectionHint: String {
+        if let warning = uncertainTasks, power.seconds == 0 { return warning.detail }
+        guard canDescribeDetection else { return detectionDetail }
+        if let minutes = power.expiring(at: Date().timeIntervalSince1970) {
+            return L("Detection ends in {0} min without activity.", "\(minutes)")
+        }
+        if guideTools.isEmpty && power.active == 0 {
+            return L("Set up task detection to keep your Mac awake during tasks.")
+        }
+        return L("Your Mac stays awake during tasks.")
     }
 
     var detectionDetail: String {
         if power.active > 0, let tools = toolNames { return L("{0} · {1} active", tools, "\(power.active)") }
+        if power.lidClosed == true && power.seconds > 0 && !power.protectionPaused {
+            return L("After task · {0} min left", "\((power.seconds + 59) / 60)")
+        }
         if let warning = uncertainTasks { return warning.title }
         if guideTools.isEmpty { return L("Connect Codex, Claude Code and more") }
         let connected = guideTools.map(\.name).joined(separator: " · ")

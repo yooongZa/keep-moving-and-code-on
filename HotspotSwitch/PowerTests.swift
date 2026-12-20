@@ -12,9 +12,9 @@ struct PowerTests {
         var count = 0
         func test(_ result: Bool) { precondition(result); count += 1 }
         // Simulate the separate timer, kernel property and daemon status writes.
-        func pauses(_ sequence: [PowerSnapshot], keepOnAC: Bool = false) -> Int {
+        func pauses(_ sequence: [PowerSnapshot]) -> Int {
             var index = 0
-            PowerSnapshot.waitForTimerUpdate(keepOnAC: keepOnAC, read: { sequence[min(index, sequence.count - 1)] },
+            PowerSnapshot.waitForTimerUpdate(read: { sequence[min(index, sequence.count - 1)] },
                                              pause: { index += 1 })
             return index
         }
@@ -32,12 +32,9 @@ struct PowerTests {
                      state(.integrated, "active", disabled: false), state()]) == 2)
         test(pauses([state(.integrated, "active", disabled: true, closed: true, active: 1)]) == 0)
         test(pauses([state(.integrated, "active", disabled: true, closed: true, seconds: 120)]) == 0)
-        var releasingTimer = state(.integrated, "active", disabled: true, closed: true)
-        releasingTimer.externalPowerConnected = true
+        let releasingTimer = state(.integrated, "active", disabled: true, closed: true)
         test(pauses([releasingTimer, state(closed: true)]) == 1)
-        test(pauses([releasingTimer], keepOnAC: true) == 0)
-        releasingTimer.externalPowerConnected = false
-        test(pauses([releasingTimer, state(closed: true)], keepOnAC: true) == 1)
+        test(pauses([releasingTimer]) == 24)
         test(pauses([state(.integrated, "arming"), state()]) == 1)
         test(pauses([acquiring]) == 24)
         for blocked in ["preexisting", "external-change", "thermal", "low-battery", "battery-unknown",
@@ -120,41 +117,38 @@ struct PowerTests {
         test(PowerSnapshot.remaining(-1, now: 100) == -1)
         var manual = state(.integrated, "active", disabled: true)
         manual.manualSeconds = -1
-        test(manual.working && manual.protectedWork && manual.manualSummary == "제한 없음")
+        test(manual.working && manual.protectedWork && manual.manualSummary == "직접 끌 때까지")
         manual.manualSeconds = 61
         test(manual.working && manual.manualSummary == "2분 남음")
         var pausedManual = state(paused: true)
         pausedManual.manualSeconds = -1
         test(!pausedManual.working && !pausedManual.protectedWork)
-        let plugged = ACPlan(powered: true, lid: true, capacity: 100, safe: true, owner: true, paused: false)
-        test(plugged.request(closing: false) == .closed)
-        test(plugged.request(closing: true) == .closed)
+        let closed = WorkProtectionPlan(lid: true, capacity: 100, safe: true, owner: true, paused: false)
+        test(!closed.watchAngle(state()) && !closed.preCloseWork(state(), closing: true))
         test(!state(closed: true).working)
-        test(!state(.original, "missing", closed: true).acPaused)
-        test(!state(.integrated, "idle", closed: true).acPaused)
-        test(state(.integrated, "manual-override", closed: true).acPaused)
-        test(state(.integrated, "thermal").acPaused)
-        test(state(.integrated, "low-battery").acPaused)
-        test(state(.integrated, paused: true).acPaused)
-        test(state(.changed).acPaused)
+        test(!state(.original, "missing", closed: true).protectionPaused)
+        test(!state(.integrated, "idle", closed: true).protectionPaused)
+        test(state(.integrated, "manual-override", closed: true).protectionPaused)
+        test(state(.integrated, "thermal").protectionPaused)
+        test(state(.integrated, "low-battery").protectionPaused)
+        test(state(.integrated, paused: true).protectionPaused)
+        test(state(.changed).protectionPaused)
         test(!state(.integrated, "active", disabled: true, closed: true).protectedWork)
         test(state(.integrated, "active", disabled: true, closed: true, seconds: 1).protectedWork)
         test(state(.original, "missing", closed: true, active: 1).protectedWork)
-        var sample = plugged
+        var sample = closed
         sample.lid = false
-        test(sample.request(closing: false) == .none)
-        test(sample.request(closing: true) == .closing)
         sample.capacity = 20
-        test(sample.eligible)
-        test(ACPlan.approaching(previous: 86, angle: 36))
-        test(ACPlan.approaching(previous: 38, angle: 33))
-        test(!ACPlan.approaching(previous: 70, angle: 58))
-        test(!ACPlan.approaching(previous: -1, angle: 29))
-        test(!ACPlan.approaching(previous: 40, angle: 40))
-        test(!ACPlan.approaching(previous: 40, angle: 39))
-        test(!ACPlan.approaching(previous: 35, angle: 40))
-        test(!ACPlan.approaching(previous: 10, angle: -1))
-        test(ACPlan.approaching(previous: 60, angle: 0))
+        test(!sample.preCloseWork(state(), closing: true))
+        test(WorkProtectionPlan.approaching(previous: 86, angle: 36))
+        test(WorkProtectionPlan.approaching(previous: 38, angle: 33))
+        test(!WorkProtectionPlan.approaching(previous: 70, angle: 58))
+        test(!WorkProtectionPlan.approaching(previous: -1, angle: 29))
+        test(!WorkProtectionPlan.approaching(previous: 40, angle: 40))
+        test(!WorkProtectionPlan.approaching(previous: 40, angle: 39))
+        test(!WorkProtectionPlan.approaching(previous: 35, angle: 40))
+        test(!WorkProtectionPlan.approaching(previous: 10, angle: -1))
+        test(WorkProtectionPlan.approaching(previous: 60, angle: 0))
         test(PowerSnapshot.providers(["old":["turn":"123"],
              "m":["provider":"claude"], "s":["provider":"claude"],
              "invalid":["provider":"other"]]) == [.codex, .claude])
@@ -164,17 +158,14 @@ struct PowerTests {
         test(!PowerSnapshot.ownsRequest(mode: S_IFIFO | 0o200, owner: 735, user: 734))
         test(!PowerSnapshot.ownsRequest(mode: S_IFREG | 0o200, owner: 734, user: 734))
         test(!PowerSnapshot.ownsRequest(mode: S_IFIFO | 0o222, owner: 734, user: 734))
-        test(state(.integrated, "wrong-owner").needsRepair && state(.integrated, "wrong-owner").acPaused)
+        test(state(.integrated, "wrong-owner").needsRepair && state(.integrated, "wrong-owner").protectionPaused)
         test(state(.integrated, "stale").needsRepair && state(.integrated, "stopped").needsRepair)
         var workOnly = sample
-        workOnly.keepOnAC = false
-        test(!workOnly.eligible && !workOnly.watchAngle(state()))
+        test(!workOnly.watchAngle(state()))
         test(workOnly.watchAngle(job) && workOnly.preCloseWork(job, closing: true))
         var task = job
         test(!workOnly.needsIdleProtection(task)) // No deadline to enforce.
         task.nextExpiry = 7200
-        test(workOnly.needsIdleProtection(task))
-        workOnly.powered = false
         test(workOnly.needsIdleProtection(task))
         test(!task.protectedWork)
         task.idleSleepPrevented = true
@@ -184,7 +175,7 @@ struct PowerTests {
             blocked.service = service
             test(!workOnly.needsIdleProtection(blocked) && !blocked.idleProtectionActive)
         }
-        for change: (inout ACPlan) -> Void in [
+        for change: (inout WorkProtectionPlan) -> Void in [
             { $0.capacity = 19 }, { $0.capacity = nil }, { $0.safe = false },
             { $0.owner = false }, { $0.paused = true }, { $0.lid = nil }, { $0.lid = true }
         ] {
@@ -218,7 +209,7 @@ struct PowerTests {
         test(poll(44, true) && !poll(45, false) && !poll(46, false) && releases == 1)
         test(poll(47, true) && !poll(48, false) && releases == 2)
         workOnly.lid = true
-        test(workOnly.request(closing: true) == .none)
+        test(!workOnly.preCloseWork(job, closing: true))
         let oldTasks: [String:Any] = ["active": ["old": ["expires": 100.0]], "graceMinutes": 20]
         test(PowerSnapshot.tasks(oldTasks, now: 99, closed: true).active.count == 1)
         test(PowerSnapshot.tasks(oldTasks, now: 100, closed: true).active.isEmpty)
@@ -264,8 +255,6 @@ struct PowerTests {
         test(battery.watchAngle(job))
         test(moving.next(battery, work: job, closing: false) == .sync)
         test(moving.next(battery, work: job, closing: false) == .idle)
-        battery.powered = false
-        test(battery.watchAngle(job))
         test(!battery.watchAngle(state()))
         test(!battery.watchAngle(state(seconds: 900)))
         test(!battery.watchAngle(state(paused: true, active: 1)))
@@ -291,16 +280,16 @@ struct PowerTests {
         battery.safe = true
         battery.owner = false
         test(!battery.preCloseWork(job, closing: true))
-        let blockers: [(inout ACPlan) -> Void] = [
-            { $0.powered = nil }, { $0.powered = false }, { $0.lid = nil },
+        let blockers: [(inout WorkProtectionPlan) -> Void] = [
+            { $0.lid = true }, { $0.lid = nil },
             { $0.owner = false }, { $0.safe = false }, { $0.paused = true },
             { $0.capacity = nil }, { $0.capacity = 19 }, { $0.capacity = 101 }
         ]
         for block in blockers {
-            var blocked = plugged
+            var blocked = sample
             block(&blocked)
-            test(blocked.request(closing: false) == .none)
-            test(blocked.request(closing: true) == .none)
+            test(!blocked.watchAngle(job) && !blocked.preCloseWork(job, closing: true))
+            test(!blocked.needsIdleProtection(task))
         }
         test(PowerSnapshot.token(["2":["turn":"one"], "3":["turn":"three"], "20":["turn":"two"]]) == "f06c4d15eb9ff6fa0867ac388b92d441")
         test(PowerSnapshot.token([:]) == nil && PowerSnapshot.token(["bad":1]) == nil)

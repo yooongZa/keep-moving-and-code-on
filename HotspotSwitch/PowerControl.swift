@@ -38,24 +38,14 @@ enum ManualMode: Equatable {
     }
 }
 
-enum ACRequest: UInt8 {
-    case none = 97     // a
-    case closing = 67  // C, short pre-close request
-    case closed = 65   // A, independently checked by the service
-}
-
-struct ACPlan {
-    var powered: Bool?
+// Neither task protection nor a user-selected duration depends on the charger.
+struct WorkProtectionPlan {
     var lid: Bool?
     var capacity: Int?
     var safe: Bool
     var owner: Bool
     var paused: Bool
 
-    var keepOnAC = true
-    var eligible: Bool {
-        keepOnAC && powered == true && safeToHold
-    }
     private var safeToHold: Bool {
         owner && !paused && safe && (20...100).contains(capacity ?? -1)
     }
@@ -66,16 +56,10 @@ struct ACPlan {
     // Keep sampling across unplug. An open lid, a countdown alone or a stale
     // heartbeat never starts a new work lease.
     func watchAngle(_ work: PowerSnapshot) -> Bool {
-        safeToHold && lid == false && (eligible || work.hasAutoWork) &&
-            !(work.manualSeconds != 0 && work.protectedWork)
+        safeToHold && lid == false && work.hasAutoWork && work.manualSeconds == 0
     }
     func preCloseWork(_ work: PowerSnapshot, closing: Bool) -> Bool {
-        safeToHold && lid == false && closing && work.hasAutoWork && work.manualSeconds == 0
-    }
-    func request(closing: Bool) -> ACRequest {
-        guard eligible, let lid else { return .none }
-        if lid { return .closed }
-        return closing ? .closing : .none
+        closing && watchAngle(work)
     }
     static func approaching(previous: Int, angle: Int) -> Bool {
         (0...50).contains(angle) && previous > angle && previous <= 180 &&
@@ -111,7 +95,7 @@ struct LidTransition {
     private var lastClosed: Bool?
     private(set) var arming = false
     mutating func armFailed() { arming = false }
-    mutating func next(_ sample: ACPlan, work: PowerSnapshot, closing: Bool) -> Step {
+    mutating func next(_ sample: WorkProtectionPlan, work: PowerSnapshot, closing: Bool) -> Step {
         let previous = lastClosed
         if let lid = sample.lid { lastClosed = lid }
         if sample.preCloseWork(work, closing: closing) {
@@ -167,7 +151,6 @@ struct PowerSnapshot: Equatable {
     var graceMinutes = GracePeriod.defaultMinutes
     var disabledProviders: Set<WorkProvider> = []
     var activeProviders: Set<WorkProvider> = []
-    var externalPowerConnected: Bool? = nil
     var checks: [String: String] = [:]
     var nextExpiry: TimeInterval?
     var stateReadable = true
@@ -191,7 +174,7 @@ struct PowerSnapshot: Equatable {
 
     // The command writes the timer first. The service then changes SleepDisabled
     // and publishes its status separately. Sample on the worker queue only.
-    static func waitForTimerUpdate(keepOnAC: Bool, read: () -> PowerSnapshot = { PowerSnapshot.read() },
+    static func waitForTimerUpdate(read: () -> PowerSnapshot = { PowerSnapshot.read() },
                                    pause: () -> Void = { Thread.sleep(forTimeInterval: 0.05) }) {
         for _ in 0..<24 {
             let sample = read()
@@ -199,9 +182,9 @@ struct PowerSnapshot: Equatable {
             if sample.manualSeconds != 0 {
                 if sample.service == "active", sample.disabled == true { return }
             } else if sample.service == "active" {
-                // A closed lid may still be protected by a task, grace period or AC.
+                // A closed lid may still be protected by a task or its grace period.
                 if sample.disabled == true, sample.lidClosed == true,
-                   sample.active > 0 || sample.seconds > 0 || (keepOnAC && sample.externalPowerConnected == true) { return }
+                   sample.active > 0 || sample.seconds > 0 { return }
             } else if sample.service != "arming", sample.disabled == false {
                 return
             }
@@ -228,7 +211,7 @@ struct PowerSnapshot: Equatable {
         }
         return (active, until, deadlines.values.filter { $0 > now }.min())
     }
-    var hasAutoWork: Bool { hook == .integrated && !acPaused && active > 0 }
+    var hasAutoWork: Bool { hook == .integrated && !protectionPaused && active > 0 }
     static func providers(_ active: [String:Any]) -> Set<WorkProvider> {
         Set(active.values.compactMap {
             guard let job = $0 as? [String:Any] else { return nil }
@@ -250,7 +233,7 @@ struct PowerSnapshot: Equatable {
     var needsRepair: Bool {
         ["stale", "stopped", "wrong-owner", "service-mismatch"].contains(service)
     }
-    var acPaused: Bool {
+    var protectionPaused: Bool {
         paused || hook == .changed || needsRepair || ["thermal", "low-battery", "battery-unknown", "no-console-owner",
              "manual-override", "external-change", "stopping", "stopped"].contains(service)
     }
@@ -380,7 +363,6 @@ struct PowerSnapshot: Equatable {
         if snapshot.codexHistory != nil && snapshot.codexHistory != "checking" {
             snapshot.codexHookChecks = state["codexHookChecks"] as? [String: String] ?? [:]
         }
-        snapshot.externalPowerConnected = property("ExternalConnected", service: "AppleSmartBattery")
         snapshot.workToken = token(tasks.active)
         snapshot.activeProviders = providers(tasks.active)
         snapshot.nextExpiry = tasks.next
@@ -439,7 +421,7 @@ enum PowerResources {
         return true
     }
     enum Command: Equatable {
-        case setup, pause, resume, finish(String), legacyAC(Bool), syncLid, reconcile, recoverCodex, checkCodexApproval
+        case setup, pause, resume, finish(String), syncLid, reconcile, recoverCodex, checkCodexApproval
         case manual(ManualMode), provider(WorkProvider, Bool), restoreManual
         case connect(WorkProvider), disconnect(WorkProvider), cleanup, grace(Int)
         var argument: String {
@@ -464,7 +446,6 @@ enum PowerResources {
             case .manual(.timed(let minutes)): return "manual-\(minutes)"
             case .provider(let tool, let on): return (on ? "enable-" : "disable-") + tool.rawValue
             case .connect(let tool): return "connect-" + tool.rawValue
-            case .legacyAC(let enabled): return enabled ? "ac-on" : "ac-off"
             }
         }
     }

@@ -63,8 +63,10 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
 2. Move **KEEP MOVING AND CODE ON.app** to Applications before opening it. Keep this location stable because tools register absolute paths to the app. To move it later, disconnect the tools first.
 3. The welcome screen introduces the **Prevent sleep** switch at the top of the menu and **Automatic task detection**. Click **Get Started** to open the menu. If the service is missing, keep the lid open, choose **Install or Update Power Service…** and approve the macOS installer. The menu opens when the service is ready. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
 4. Turn on the switch for one hour with the lid open or closed, or select 15 min, 30 min, 1 hr or 2 hr to start immediately. Choose **Custom…** to enter 1–1,440 minutes or **Unlimited** to run until stopped.
-5. Use **+30 min** or **+1 hr** to extend the remaining time to a maximum of 24 hours. Turning off the switch ends only the protection you started with it.
+5. Choosing a duration again starts that duration from now. To add time to the current deadline, choose **Extend** and select **+30 min** or **+1 hr**, up to 24 hours from now. Turning off the switch ends only your timer.
 6. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
+
+Connecting or disconnecting the charger leaves the end time unchanged. When the timer ends, your Mac can sleep even while plugged in if no tasks or post-task delay remain.
 
 The menu and **Settings → Prevent sleep** control the same timer. Start, extend or stop it in either place. Choose **Automatic task detection** or **iPhone hotspot** in the menu to open that tab. In release 3.2, these tabs are called **Keep Awake** and **Hotspot**.
 
@@ -93,7 +95,7 @@ With Codex detection enabled, the app checks `~/.codex/sessions/` on this Mac on
 
 The app stops tracking a task after two hours without a matching signal. Tool events from Codex and Claude Code refresh the deadline when the conversation and task identifiers match. Expiration leaves the command running. If the lid is closed, the configured wait starts when the last task ends or expires.
 
-During the last ten minutes, choose **Stay awake for one hour** from the menu. For long commands with no progress signals or tools that omit task identifiers, set a manual timer before starting.
+During the last ten minutes of task detection, select **1 hr** in the menu to keep your Mac awake for an hour from now. For long commands with no progress signals or tools that omit task identifiers, set a manual timer before starting.
 
 ## Remember one iPhone
 

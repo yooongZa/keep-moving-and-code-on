@@ -57,6 +57,30 @@ int main(void) {
     check((Gate){.owns=true},s,0,FORGET,"idle");
     s.tooHot = true;
     check((Gate){.deadline=500},s,20,KEEP,"thermal");
+
+    // The current app only sends the worker's 1/0 requests. A charger
+    // must neither begin a session nor keep it alive past its deadline.
+    g = (Gate){0};
+    s = (Inputs){.capacity=85, .consoleOwner=true, .externalPower=1, .lidClosed=1};
+    check(g,s,100,KEEP,"idle");
+    signalGate(&g,'1',100);
+    check(g,s,100,ACQUIRE,"arming");
+    s.sleepDisabled = 1;
+    g.owns = true;
+    s.externalPower = 0;
+    check(g,s,120,KEEP,"active");
+    s.lidClosed = 0;
+    check(g,s,140,KEEP,"active");
+    s.externalPower = -1;
+    check(g,s,160,KEEP,"active");
+    s.externalPower = 1;
+    s.lidClosed = 1;
+    check(g,s,249,KEEP,"active");
+    check(g,s,250,RESTORE,"expired");
+    signalGate(&g,'0',250);
+    check(g,s,250,RESTORE,"idle");
+
+    // Compatibility with older applications that still send AC-only requests.
     g = (Gate){0};
     s = (Inputs){.capacity=85, .consoleOwner=true, .externalPower=1};
     signalGate(&g,'C',100);

@@ -89,6 +89,37 @@ class WorkModes(unittest.TestCase):
         self.assertEqual(self.state()['manualUntil'], 100.25 + 105 * 60)
         self.assertEqual(self.state()['active'], active)
 
+    def test_reselecting_duration_replaces_only_the_manual_deadline(self):
+        self.closed = False
+        guard.hook(event('UserPromptSubmit', 'task'))
+        active = self.state()['active']
+        self.signals.clear()
+        for value, seconds in [('60', 3600), ('15', 900), ('unlimited', -1), ('37', 2220)]:
+            self.now += 31
+            guard.control('manual-' + value)
+            self.assertEqual(self.state()['manualUntil'], -1 if seconds < 0 else self.now + seconds)
+            self.assertEqual(self.state()['active'], active)
+            self.assertTrue(self.signals[-1][1])
+            self.closed = not self.closed
+        self.assertEqual([on for _, on in self.signals], [True] * 4)
+        guard.control('manual-stop')
+        self.assertEqual(self.state()['active'], active)
+        self.assertEqual(self.state()['manualUntil'], 0)
+
+    def test_manual_timer_survives_lid_changes_then_expires_without_tasks(self):
+        guard.control('manual-30')
+        deadline = self.now + 1800
+        for closed in (False, True, False, True):
+            self.now += 75
+            self.closed = closed
+            guard.control('sync-lid')
+            self.assertEqual(self.state()['manualUntil'], deadline)
+            self.assertTrue(self.signals[-1][1])
+        self.now = deadline
+        guard.control('sync-lid')
+        self.assertEqual(self.state()['manualUntil'], 0)
+        self.assertFalse(self.signals[-1][1])
+
     def test_add_time_caps_remaining_day_and_never_shortens(self):
         guard.control('manual-1430')
         guard.control('manual-add-30')

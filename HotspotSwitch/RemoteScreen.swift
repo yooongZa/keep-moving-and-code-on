@@ -9,7 +9,6 @@ final class RemoteScreen: NSObject {
     private static let disabledKey = "RemoteScreenDisabled"
     private var screen: HSVirtualScreen?
     private let light = HSRemoteLight()
-    var poweredProtection: () -> Bool = { false }
     private var timer: Timer?
     private var plan = RemoteScreenPlan()
     private var suspend = false
@@ -91,7 +90,6 @@ final class RemoteScreen: NSObject {
         s.owner = SCDynamicStoreCopyConsoleUser(nil, &uid, nil) != nil && uid == getuid()
         s.safeTemperature = ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
         s.battery = ACPower.batteryPercent()
-        s.poweredProtection = poweredProtection() && externalPower() == true
         s.diskCompatible = Self.diskCompatible()
         s.supported = HSVirtualScreen.isSupported()
         guard s.owner, s.diskCompatible, s.supported else { return s }
@@ -109,21 +107,14 @@ final class RemoteScreen: NSObject {
                 s.awake = active
             } else if RemoteScreenPlan.occupied(builtIn: CGDisplayIsBuiltin(id) != 0, active: active,
                                                  vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id)) {
-                // Never keep a physical display lit, including a sleeping external monitor.
-                if s.poweredProtection && s.borrowedID == nil && HSRemoteLight.isVirtual(id) {
-                    s.borrowedID = id
-                    s.visible = true
-                    s.main = CGMainDisplayID() == id
-                    s.awake = active
-                } else { s.otherDisplay = true }
+                // Leave other displays, including another app's virtual desktop, alone.
+                s.otherDisplay = true
             }
         }
         if s.visible {
             let session = CGSessionCopyCurrentDictionary() as? [String: Any]
             s.locked = session?["CGSSessionScreenIsLocked"] as? Bool == true
-            let power = PowerSnapshot.read()
-            s.protectedWork = power.protectedWork
-            if power.acPaused { s.poweredProtection = false }
+            s.protectedWork = PowerSnapshot.read().protectedWork
         }
         return s
     }
@@ -155,7 +146,7 @@ final class RemoteScreen: NSObject {
             screen = created
             setStatus(L("Connecting virtual display"))
         case let .hold(lit, wake):
-            guard screen != nil || input.borrowedID != nil else { releaseLight(); return }
+            guard screen != nil else { releaseLight(); return }
             if now >= pulseUntil || !lit { light.endPulse() }
             let ok = light.keepLit(lit)
             if wake {
@@ -166,7 +157,6 @@ final class RemoteScreen: NSObject {
             else if !ok { setStatus(L("Couldn’t keep the virtual display awake")) }
             else if !input.main { setStatus(L("Virtual display connected · Waiting to switch")) }
             else if !input.awake { setStatus(L("Virtual display asleep")) }
-            else if input.borrowedID != nil { setStatus(lit ? L("Virtual display connected · Screen locked") : L("Using connected virtual display")) }
             else { setStatus(lit ? L("1600 × 1000 · Screen locked") : L("1600 × 1000 · Ready for remote access")) }
         }
     }

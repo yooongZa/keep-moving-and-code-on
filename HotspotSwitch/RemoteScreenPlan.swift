@@ -22,12 +22,10 @@ struct RemoteScreenPlan {
         var displaysKnown = true
         var otherDisplay = false
         var ownedID: UInt32?
-        var borrowedID: UInt32?
         var visible = false
         var main = false
         var awake = false
         var protectedWork = false
-        var poweredProtection = false
         var locked = false
     }
     enum Step: Equatable {
@@ -66,11 +64,7 @@ struct RemoteScreenPlan {
             return s.ownedID == nil ? .settle : .hold(lit: false, wake: false)
         }
         guard !s.otherDisplay else { return release(L("Using the connected display")) }
-        // If another host supplies a remote desktop, drop only our own screen.
-        if s.borrowedID != nil && (s.ownedID != nil || !s.poweredProtection) {
-            return release(L("Using the connected display"))
-        }
-        guard let id = s.ownedID ?? s.borrowedID else {
+        guard let id = s.ownedID else {
             seenID = nil
             if eligibleSince == nil { eligibleSince = now }
             if now < retryAfter { return .release(L("Waiting to retry the virtual display")) }
@@ -89,8 +83,7 @@ struct RemoteScreenPlan {
         }
         if s.visible && s.awake && s.main { failures = 0; retryAfter = 0 }
         // Never keep an unlocked desktop lit. Do not repeatedly wake a screen put to sleep by the user.
-        let protected = s.protectedWork || s.poweredProtection
-        let lit = s.visible && protected && s.locked
+        let lit = s.visible && s.protectedWork && s.locked
         if !lit { didPulse = false }
         if lit && !wasLit { foundAt = now }
         wasLit = lit

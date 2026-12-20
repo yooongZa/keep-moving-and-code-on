@@ -2,15 +2,12 @@ import SwiftUI
 import CryptoKit
 
 enum AppPreferences {
-    static let ac = "KeepOnAC"
     static let complete = "WelcomeComplete"
-    static var keepOnAC: Bool { UserDefaults.standard.bool(forKey: ac) }
 
     // Only migrate the previous app's own integration. A Codex installation
-    // alone should never enable always-on power or a virtual screen.
+    // alone should never enable a virtual screen. Ignore legacy KeepOnAC.
     static func prepare(_ settings: UserDefaults, previous: Bool) {
         guard settings.object(forKey: complete) == nil else { return }
-        if settings.object(forKey: ac) == nil { settings.set(previous, forKey: ac) }
         if settings.object(forKey: "RemoteScreenDisabled") == nil {
             settings.set(!previous, forKey: "RemoteScreenDisabled")
         }
@@ -447,7 +444,8 @@ struct MenuPreview: View {
             Image(nsImage: image).resizable().scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                .accessibilityLabel(L("Menu preview") + ". " + L("Switch on for 1 hour") + ". " + SleepTimer(seconds: 0).detail)
+                .accessibilityLabel(L("Menu preview") + ". " + L("Switch on for 1 hour") + ". "
+                    + SleepTimer(seconds: 0).detail + " " + L("Display sleep and the screen saver work as usual."))
                 .allowsHitTesting(false)
         } else {
             Text(SleepTimer(seconds: 0).detail)
@@ -530,9 +528,6 @@ struct WelcomeView: View {
                         ? L("Click “{0}”, then turn on the switch or choose a duration.", L("Get Started"))
                         : L("Use the switch or choose a duration at the top of the menu."))
             MenuPreview()
-            Label(L("Work continues when the display turns off or the screen saver starts."), systemImage: "moon")
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             agentSummary
         }
     }
@@ -682,7 +677,7 @@ struct WelcomeView: View {
         heading(L("Prevent sleep from the menu bar"),
                 L("Use the switch or choose a duration at the top of the menu."))
         MenuPreview()
-        Text(L("Turn off the switch to stop the timer. Automatic task detection stays on if you enabled it."))
+        Text(L("Choose which coding agents can keep your Mac awake while they work."))
             .fixedSize(horizontal: false, vertical: true)
     }
 

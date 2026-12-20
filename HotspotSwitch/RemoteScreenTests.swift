@@ -93,31 +93,19 @@ enum RemoteScreenTests {
         check(p.next(s, now: 156) == .create)
         p = Plan()
         s = Plan.Sample(closed: true, battery: 85, ownedID: 8, visible: true,
-                        main: true, awake: true, poweredProtection: true)
+                        main: true, awake: true, locked: true)
+        // A locked virtual display does not need a wake request without protected work.
         check(p.next(s, now: 160) == .hold(lit: false, wake: false))
-        s.locked = true
+        s.protectedWork = true
         check(p.next(s, now: 161) == .hold(lit: true, wake: false))
-        s.borrowedID = 11
+        s.otherDisplay = true
         check(released(p.next(s, now: 162)))
         s.ownedID = nil
         s.awake = false
-        check(p.next(s, now: 163) == .hold(lit: true, wake: false))
-        check(p.next(s, now: 165) == .hold(lit: true, wake: true))
-        check(p.next(s, now: 167) == .hold(lit: true, wake: false))
-        s.locked = false
-        check(p.next(s, now: 169) == .hold(lit: false, wake: false))
-        s.locked = true
-        for block in blockers {
-            var snapshot = s
-            var policy = p
-            block(&snapshot)
-            check(released(policy.next(snapshot, now: 171)))
-        }
-        s.poweredProtection = false
-        check(released(p.next(s, now: 173)))
-        s.protectedWork = true
-        check(released(p.next(s, now: 175)))
-        s.borrowedID = nil
+        check(released(p.next(s, now: 163)))
+        check(released(p.next(s, now: 170)))
+        s.otherDisplay = false
+        check(p.next(s, now: 171) == .settle)
         s.ownedID = 9
         check(p.next(s, now: 177) == .hold(lit: true, wake: false))
         s.protectedWork = false

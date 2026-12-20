@@ -2,7 +2,7 @@ import Foundation
 
 extension PowerSnapshot {
     // A grace timer keeps an existing task awake. It does not start a new trip.
-    var canStartHotspotTrip: Bool { !acPaused && (active > 0 || manualSeconds != 0) }
+    var canStartHotspotTrip: Bool { !protectionPaused && (active > 0 || manualSeconds != 0) }
 }
 
 enum Note: CaseIterable {

@@ -44,24 +44,17 @@
 }
 @end
 
-@implementation HSACAssertion {
+@implementation HSIdleAssertion {
     IOPMAssertionID _request;
 }
-- (BOOL)renewType:(CFStringRef)type name:(CFStringRef)name {
+- (BOOL)renewIdle {
     IOPMAssertionID next = 0;
-    if (IOPMAssertionCreateWithDescription(type, name, NULL, NULL, NULL, 30,
+    if (IOPMAssertionCreateWithDescription(kIOPMAssertionTypePreventUserIdleSystemSleep,
+            CFSTR("KEEP MOVING AND CODE ON - active coding task"), NULL, NULL, NULL, 30,
             kIOPMAssertionTimeoutActionRelease, &next) != kIOReturnSuccess) return NO;
     [self releaseRequest];
     _request = next;
     return YES;
-}
-- (BOOL)renew {
-    return [self renewType:kIOPMAssertionTypePreventSystemSleep
-                      name:CFSTR("KEEP MOVING AND CODE ON - AC closed lid")];
-}
-- (BOOL)renewIdle {
-    return [self renewType:kIOPMAssertionTypePreventUserIdleSystemSleep
-                      name:CFSTR("KEEP MOVING AND CODE ON - active coding task")];
 }
 - (void)releaseRequest {
     if (_request) IOPMAssertionRelease(_request);
@@ -70,7 +63,8 @@
 - (void)dealloc { [self releaseRequest]; }
 @end
 
-static BOOL sendRequest(uint8_t byte) {
+BOOL HSBeginWorkClosure(void) {
+    const uint8_t byte = '1';
     int fd = open("/private/var/run/local.yongza.CodexLidGuard/request",
                   O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return NO;
@@ -79,10 +73,4 @@ static BOOL sendRequest(uint8_t byte) {
            && fcntl(fd, F_SETNOSIGPIPE, 1) == 0 && write(fd, &byte, 1) == 1;
     close(fd);
     return ok;
-}
-BOOL HSSendACRequest(uint8_t byte) {
-    return (byte == 'A' || byte == 'C' || byte == 'a') && sendRequest(byte);
-}
-BOOL HSBeginWorkClosure(void) {
-    return sendRequest('1');
 }

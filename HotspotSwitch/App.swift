@@ -31,10 +31,9 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             print("Work only:", UserDefaults.standard.object(forKey: Monitor.workKey) as? Bool ?? true)
             let power = PowerSnapshot.read()
             let sample = ACPower.sample(power)
-            var state = SettingsState(power: power, powerSource: "")
-            state.keepOnAC = UserDefaults.standard.object(forKey: AppPreferences.ac) as? Bool ?? AppPreferences.previous
+            let state = SettingsState(power: power)
             print("Saved hotspot:", HotspotProfile.decode(UserDefaults.standard.data(forKey: HotspotProfile.key)) != nil)
-            print("Power service:", power.service, "AC idle:", state.keepOnAC)
+            print("Power service:", power.service)
             print("Built-in Python:", PowerResources.interpreter.path.hasPrefix(Bundle.main.bundlePath + "/"))
             print("Power:", power.status)
             print("Menu:", state.powerTitle, "·", state.powerDetail)
@@ -113,7 +112,6 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         }
         checkProviders(atLaunch: true)
         monitor.log("KEEP MOVING AND CODE ON v3.2 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
-        remote.poweredProtection = { [weak self] in self?.ac.holding == true }
         remote.start { [weak self] message in self?.monitor.log(message) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke),
             name: NSWorkspace.didWakeNotification, object: nil)
@@ -278,7 +276,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         powerQueue.async { [weak self] in
             let ok = PowerResources.run(command)
             if ok, case .manual = command {
-                PowerSnapshot.waitForTimerUpdate(keepOnAC: AppPreferences.keepOnAC)
+                PowerSnapshot.waitForTimerUpdate()
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -292,7 +290,6 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                     self.editPhone(false)
                     if self.remote.enabled { self.remote.toggle() }
                     WiFiMenu.optedIn = false
-                    UserDefaults.standard.set(false, forKey: AppPreferences.ac)
                     UserDefaults.standard.set(false, forKey: AppPreferences.complete)
                     guard PowerSnapshot.read().canMaintain,
                           NSWorkspace.shared.open(PowerResources.file(PowerResources.uninstaller)) else {
@@ -522,8 +519,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             else if let capacity = sample.capacity, capacity < 20 { power.service = "low-battery" }
             else if sample.capacity == nil { power.service = "battery-unknown" }
         }
-        let source = ac.holding && power.lidClosed == true ? L("Your Mac stays awake while plugged in.") : ac.status
-        var snapshot = SettingsState(power: power, powerSource: source, busy: powerBusy,
+        var snapshot = SettingsState(power: power, busy: powerBusy,
             installing: false, missingProviders: missingProviders, message: lastPowerNote, note: status, allowed: allowed,
             automatic: !paused, workOnly: UserDefaults.standard.bool(forKey: Monitor.workKey),
             wifiMenu: WiFiMenu.optedIn, accessibility: AXIsProcessTrusted(),
@@ -534,10 +530,9 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         snapshot.editingPhone = editingPhone
         snapshot.savingPhone = savingPhone
         snapshot.phoneError = phoneError
-        snapshot.keepOnAC = AppPreferences.keepOnAC
         snapshot.updateAvailable = updater.configured
         snapshot.serviceUpdate = power.needsRepair || (power.service != "missing" && !PowerResources.installedHelperMatches(allowLegacy: false))
-        if power.lidClosed == false && (power.active > 0 || (snapshot.keepOnAC && power.externalPowerConnected == true)) {
+        if power.lidClosed == false && power.hasAutoWork {
             snapshot.lidSensorReady = HSLidSensor().angle() >= 0
         }
         snapshot.currentLink = monitor.currentLink
@@ -616,10 +611,6 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             guard !savingPhone, confirm(L("Forget this hotspot?"), L("Your current connection stays active. Automatic switching will stop."), L("Forget")) else { return }
             monitor.forgetHotspot()
             editPhone(false)
-        case .keepOnAC(let enabled):
-            guard PowerSnapshot.read().lidClosed == false else { return }
-            UserDefaults.standard.set(enabled, forKey: AppPreferences.ac)
-            ac.poll()
         case .finish: if !powerBusy && !PowerSnapshot.read().paused { finishWork() }
         case .grace(let minutes):
             let state = currentSettings()
