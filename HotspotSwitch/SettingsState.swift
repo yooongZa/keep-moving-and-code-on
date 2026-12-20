@@ -56,6 +56,22 @@ enum LoginItem: String {
     }
 }
 
+// The welcome example and the live menu use the same controls and duration labels.
+struct SleepTimer {
+    let seconds: Int
+    var isOn: Bool { seconds != 0 }
+    var switchMode: ManualMode { isOn ? .stop : .timed(60) }
+    var title: String { isOn ? L("Keeping Mac awake") : L("Prevent sleep") }
+    var clock: String? {
+        guard seconds > 0 else { return nil }
+        return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
+    var detail: String {
+        seconds < 0 ? L("Your Mac stays awake even with the lid closed until you turn this off.")
+            : L("Your Mac stays awake for the time you choose, even with the lid closed.")
+    }
+}
+
 struct PowerHeader {
     enum Style { case ready, active, timer, grace, paused, safety, attention, pending }
     let style: Style
@@ -284,7 +300,9 @@ struct SettingsState: Equatable {
         guard allowed, let wifi = currentLink.network, wifi.canRemember, wifi != hotspot else { return nil }
         return wifi
     }
-    var powerOn: Bool { !power.paused && power.service == "active" && power.disabled == true }
+    var powerOn: Bool {
+        power.idleProtectionActive || (!power.paused && power.service == "active" && power.disabled == true)
+    }
     var powerTitle: String { header.title }
     var powerDetail: String { header.detail }
 
@@ -303,7 +321,13 @@ struct SettingsState: Equatable {
         if power.hook == .original { return PowerHeader(.attention, L("Switch power service"), power.status) }
         if power.paused { return PowerHeader(.paused, L("Keep Awake paused"), L("Resume in Keep Awake settings.")) }
 
-        if powerOn {
+        if power.idleProtectionActive && !timerSet {
+            if !lidSensorReady {
+                return PowerHeader(.attention, L("Check lid sensor"), L("Start a manual timer before closing the lid."))
+            }
+            return PowerHeader(.active, L("Keeping Mac awake"), L("Detected tasks are keeping your Mac awake."))
+        }
+        if power.service == "active" && power.disabled == true {
             if power.manualSeconds != 0 {
                 let remaining = PowerHeader.duration((power.manualSeconds + 59) / 60)
                 return PowerHeader(.timer, L("Keeping Mac awake"), power.manualSeconds < 0
@@ -347,6 +371,9 @@ struct SettingsState: Equatable {
                 return PowerHeader(.attention, L("Check lid sensor"),
                     L("Start a manual timer before closing the lid."))
             }
+            if power.canProtectIdleTask && power.idleSleepPrevented == false {
+                return PowerHeader(.attention, L("Check Keep Awake"), L("Automatic protection failed. Use the switch to prevent sleep."))
+            }
             if power.active > 0 { return PowerHeader(.ready, L("Ready to go"), L("Your tasks can continue with the lid closed.")) }
             if (keepOnAC && power.externalPowerConnected == true) {
                 return PowerHeader(.ready, L("Ready to go"), L("Stays awake with the lid closed while plugged in."))
@@ -380,19 +407,7 @@ struct SettingsState: Equatable {
     // The switch controls a timer, never the independent lid or AC policies.
     var timerSet: Bool { power.manualSeconds != 0 }
     var hasInactiveTimer: Bool { timerSet && header.style != .timer }
-    var timerSwitchMode: ManualMode { timerSet ? .stop : .timed(60) }
-    var timerSwitchTitle: String {
-        if power.active > 0 || power.seconds > 0 || (keepOnAC && power.externalPowerConnected == true)
-            || hasInactiveTimer || (powerOn && !timerSet) {
-            return L("Manual timer")
-        }
-        return timerSet ? L("Keeping Mac awake") : L("Prevent sleep")
-    }
-    var timerClock: String? {
-        let total = power.manualSeconds
-        guard total > 0 else { return nil }
-        return String(format: "%02d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
-    }
+    var timer: SleepTimer { SleepTimer(seconds: power.manualSeconds) }
 
     // Check live state again when handling a click. A timer may have expired
     // while the menu was open or while a different command was running.
@@ -416,7 +431,11 @@ struct SettingsState: Equatable {
             if power.active > 0 { return L("Detected tasks are keeping your Mac awake.") }
             if power.seconds > 0 { return L("After task · {0} min left", "\((power.seconds + 59) / 60)") }
         } else if power.lidClosed == false && lidSensorReady {
-            if power.active > 0 { return L("Sleep is prevented automatically when you close the lid during a task.") }
+            if power.idleProtectionActive && !timerSet { return L("Detected tasks are keeping your Mac awake.") }
+            if power.active > 0 {
+                return timerSet ? L("Automatic task detection stays on when you turn off the switch.")
+                    : L("Sleep is prevented automatically when you close the lid during a task.")
+            }
             if keepOnAC && power.externalPowerConnected == true { return L("Stays awake with the lid closed while plugged in.") }
         }
         return nil

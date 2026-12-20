@@ -132,6 +132,53 @@ struct PowerTests {
         workOnly.keepOnAC = false
         test(!workOnly.eligible && !workOnly.watchAngle(state()))
         test(workOnly.watchAngle(job) && workOnly.preCloseWork(job, closing: true))
+        var task = job
+        test(!workOnly.needsIdleProtection(task)) // No deadline to enforce.
+        task.nextExpiry = 7200
+        test(workOnly.needsIdleProtection(task))
+        workOnly.powered = false
+        test(workOnly.needsIdleProtection(task))
+        test(!task.protectedWork)
+        task.idleSleepPrevented = true
+        test(task.protectedWork && task.status == L("Keeping Mac awake"))
+        for service in ["stale", "external-change", "low-battery", "thermal", "missing", "wrong-owner"] {
+            var blocked = task
+            blocked.service = service
+            test(!workOnly.needsIdleProtection(blocked) && !blocked.idleProtectionActive)
+        }
+        for change: (inout ACPlan) -> Void in [
+            { $0.capacity = 19 }, { $0.capacity = nil }, { $0.safe = false },
+            { $0.owner = false }, { $0.paused = true }, { $0.lid = nil }, { $0.lid = true }
+        ] {
+            var blocked = workOnly
+            change(&blocked)
+            test(!blocked.needsIdleProtection(task))
+        }
+        test(!workOnly.needsIdleProtection(state(seconds: 1200)))
+        test(!workOnly.needsIdleProtection(state()))
+        var timedTask = task
+        timedTask.manualSeconds = 90
+        test(workOnly.needsIdleProtection(timedTask))
+        timedTask.manualSeconds = -1
+        test(workOnly.needsIdleProtection(timedTask))
+        timedTask.manualSeconds = 0
+        test(workOnly.needsIdleProtection(timedTask) && timedTask.idleProtectionActive)
+        timedTask.nextExpiry = nil
+        test(!workOnly.needsIdleProtection(timedTask) && !timedTask.idleProtectionActive)
+        var lease = IdleSleepLease()
+        var renewals = 0, releases = 0
+        func poll(_ now: TimeInterval, _ needed: Bool, success: Bool = true) -> Bool {
+            lease.update(needed: needed, now: now, renew: { renewals += 1; return success },
+                         release: { releases += 1 })
+            return lease.held(at: now)
+        }
+        test(!poll(0, false) && renewals == 0 && releases == 0)
+        test(!poll(1, true, success: false) && !poll(2, false) && releases == 0)
+        test(poll(3, true) && poll(12, true) && renewals == 2)
+        test(poll(13, true) && renewals == 3)
+        test(poll(23, true, success: false) && lease.held(at: 42) && !lease.held(at: 43))
+        test(poll(44, true) && !poll(45, false) && !poll(46, false) && releases == 1)
+        test(poll(47, true) && !poll(48, false) && releases == 2)
         workOnly.lid = true
         test(workOnly.request(closing: true) == .none)
         let oldTasks: [String:Any] = ["active": ["old": ["expires": 100.0]], "graceMinutes": 20]

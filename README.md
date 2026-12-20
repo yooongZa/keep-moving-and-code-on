@@ -23,7 +23,7 @@ The [current product specification](docs/APP_SPEC.md) defines the baseline for t
 
 Version 3.2 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.2.md)
 
-With the lid open, automatic detection follows your Mac’s sleep settings. Close the lid during a task and the power service requests that your Mac stay awake. After the last task ends with the lid closed, the default wait is 20 minutes. Opening the lid cancels the wait. **Manual timers also apply with the lid open.** Keeping the Mac awake on external power without a task and creating a virtual display are separate options.
+**Release 3.2** · With the lid open, automatic detection follows your Mac’s sleep settings. Close the lid during a task and the power service requests that your Mac stay awake. After the last task ends with the lid closed, the default wait is 20 minutes. Opening the lid cancels the wait. **Manual timers also apply with the lid open.** Keeping the Mac awake on external power without a task and creating a virtual display are separate options.
 
 <a id="permissions"></a>
 
@@ -61,12 +61,16 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
 
    The script runs tests, downloads versioned build inputs, checks their SHA-256 digests and builds a locally signed app with its own Python runtime. The build prints the app path. It does not install a system service.
 2. Move **KEEP MOVING AND CODE ON.app** to Applications before opening it. Keep this location stable because tools register absolute paths to the app. To move it later, disconnect the tools first.
-3. Click **Get Started** to open the menu. If the service is missing, keep the lid open, choose **Install or Update Power Service…** and approve the macOS installer. The menu opens when the service is ready. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
-4. Turn on the switch for one hour or select 15 min, 30 min, 1 hr or 2 hr to start immediately. Choose **Custom…** to enter 1–1,440 minutes or **Unlimited** to run until stopped.
-5. Click **+30 min** or **+1 hr** to extend a timer up to 24 hours remaining. Switching it off stops only the manual timer. Automatic detection stays enabled if configured.
+3. The welcome screen introduces the **Prevent sleep** switch at the top of the menu and **Automatic task detection**. Click **Get Started** to open the menu. If the service is missing, keep the lid open, choose **Install or Update Power Service…** and approve the macOS installer. The menu opens when the service is ready. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
+4. Turn on the switch for one hour with the lid open or closed, or select 15 min, 30 min, 1 hr or 2 hr to start immediately. Choose **Custom…** to enter 1–1,440 minutes or **Unlimited** to run until stopped.
+5. Use **+30 min** or **+1 hr** to extend the remaining time to a maximum of 24 hours. Turning off the switch ends only the protection you started with it.
 6. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
 
-**Automatic task detection** and **iPhone hotspot** are optional menu items. Local builds leave login settings unchanged. Open **Settings → Version → Show Guide Again** for the four-step guide.
+To use **Automatic task detection**, connect a tool from the menu and verify detection. While the app is running, it prevents idle system sleep during detected tasks with the lid open. With the lid closed, the power service keeps your Mac awake. Work continues when the display turns off, the screen saver starts or the screen locks.
+
+When the last task ends with the lid open, automatic protection ends immediately. With the lid closed, it continues for the delay you set, 20 minutes by default. Choose **No delay** for zero minutes. Your Mac may stay awake if the switch is on or another condition still applies.
+
+Set up **iPhone hotspot** only if needed. Local builds leave login settings unchanged. Open **Settings → Version → Show Guide Again** for the four-step guide.
 
 ## Verify task detection
 

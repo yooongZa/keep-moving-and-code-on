@@ -47,14 +47,21 @@
 @implementation HSACAssertion {
     IOPMAssertionID _request;
 }
-- (BOOL)renew {
+- (BOOL)renewType:(CFStringRef)type name:(CFStringRef)name {
     IOPMAssertionID next = 0;
-    if (IOPMAssertionCreateWithDescription(kIOPMAssertionTypePreventSystemSleep,
-            CFSTR("KEEP MOVING AND CODE ON - AC closed lid"), NULL, NULL, NULL, 30,
+    if (IOPMAssertionCreateWithDescription(type, name, NULL, NULL, NULL, 30,
             kIOPMAssertionTimeoutActionRelease, &next) != kIOReturnSuccess) return NO;
     [self releaseRequest];
     _request = next;
     return YES;
+}
+- (BOOL)renew {
+    return [self renewType:kIOPMAssertionTypePreventSystemSleep
+                      name:CFSTR("KEEP MOVING AND CODE ON - AC closed lid")];
+}
+- (BOOL)renewIdle {
+    return [self renewType:kIOPMAssertionTypePreventUserIdleSystemSleep
+                      name:CFSTR("KEEP MOVING AND CODE ON - active coding task")];
 }
 - (void)releaseRequest {
     if (_request) IOPMAssertionRelease(_request);

@@ -456,35 +456,55 @@ struct WelcomeView: View {
         let minutes = model.state.power.graceMinutes
         let sleep = minutes == 0
             ? L("Your Mac can automatically go to sleep as soon as the last task ends.")
-            : L("Your Mac can automatically go to sleep {0} after the last task ends.", GracePeriod.title(minutes))
-        return L("With the lid closed, your Mac stays awake during tasks without a timer.") + " " + sleep
+            : L("Once all tasks finish, your Mac can sleep automatically. With the lid closed, it waits {0}.", GracePeriod.title(minutes))
+        return L("Your Mac stays awake while your coding agents work.") + " " + sleep
+    }
+
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            heading(L("Prevent sleep from the menu bar"),
+                    model.state.power.serviceReady
+                        ? L("Click “{0}” to open the menu. Use the switch or choose a duration at the top.", L("Get Started"))
+                        : L("Use the switch or choose a duration at the top of the menu."))
+            KeepAwakeControls.example
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .frame(width: 342)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                .frame(maxWidth: .infinity)
+            Label(L("Work continues when the display turns off or the screen saver starts."), systemImage: "moon")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 7) {
+                Label(L("Optional coding agent setup"), systemImage: "chevron.left.forwardslash.chevron.right")
+                    .font(.headline)
+                Text(automaticSleep)
+                Text(L("Connect Codex, Claude Code or Antigravity in “{0}” with a few quick steps.",
+                       L("Automatic task detection"))).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+        }
     }
 
     private var firstRun: some View {
         let power = model.state.power
         let needsInstaller = power.service == "missing" || power.needsRepair
-        return VStack(alignment: .leading, spacing: 18) {
-            Image(systemName: "laptopcomputer")
-                .font(.system(size: 40, weight: .medium)).foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            heading(L("Your MacBook keeps working with the lid closed."),
-                    L("Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour."))
-            VStack(alignment: .leading, spacing: 7) {
-                Label(L("Optional coding agent setup"), systemImage: "chevron.left.forwardslash.chevron.right")
-                    .font(.headline)
-                Text(L("In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.",
-                       L("Automatic task detection")))
-                Text(automaticSleep)
+        let maxHeight = max(300, (NSScreen.main?.visibleFrame.height ?? 760) - 72)
+        return VStack(alignment: .leading, spacing: 14) {
+            ViewThatFits(in: .vertical) {
+                introduction.frame(width: 388).fixedSize(horizontal: false, vertical: true)
+                ScrollView { introduction }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity)
             if power.serviceReady {
                 Label(L("Power service ready"), systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             } else if needsInstaller {
                 Label(L("Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it."),
                       systemImage: "lock.shield")
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Label(power.status, systemImage: "exclamationmark.triangle")
             }
@@ -511,7 +531,7 @@ struct WelcomeView: View {
                 }
             }.controlSize(.large)
         }
-        .padding(26).frame(width: 440).fixedSize(horizontal: false, vertical: true)
+        .padding(26).frame(width: 440).frame(maxHeight: maxHeight)
         .disabled(busy)
         .onChange(of: model.canGetStarted) { _, ready in
             if awaitingService && ready { model.perform(.getStarted) }
@@ -610,16 +630,14 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var timerExample: some View {
-        heading(L("Stay awake for as long as you need"), L("Click the laptop icon in the menu bar."))
-        VStack(alignment: .leading, spacing: 20) {
-            Label(L("Turn on the switch for one hour."), systemImage: "switch.2")
-            Label(L("Select a duration to start immediately, or choose no limit."), systemImage: "timer")
-            Label(L("Turn off the switch to stop the timer. Automatic task detection stays on if you enabled it."),
-                  systemImage: "stop.circle")
-        }
-        .font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
-        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+        heading(L("Prevent sleep from the menu bar"),
+                L("Use the switch or choose a duration at the top of the menu."))
+        KeepAwakeControls.example
+            .frame(maxWidth: .infinity)
+            .padding(16)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+        Text(L("Turn off the switch to stop the timer. Automatic task detection stays on if you enabled it."))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var taskSetup: some View {

@@ -59,6 +59,10 @@ struct ACPlan {
     private var safeToHold: Bool {
         owner && !paused && safe && (20...100).contains(capacity ?? -1)
     }
+    func needsIdleProtection(_ work: PowerSnapshot) -> Bool {
+        // Maintain the independent task hold across a manual timer's expiry.
+        safeToHold && lid == false && work.canProtectIdleTask
+    }
     // Keep sampling across unplug. An open lid, a countdown alone or a stale
     // heartbeat never starts a new work lease.
     func watchAngle(_ work: PowerSnapshot) -> Bool {
@@ -76,6 +80,27 @@ struct ACPlan {
     static func approaching(previous: Int, angle: Int) -> Bool {
         (0...50).contains(angle) && previous > angle && previous <= 180 &&
             (previous > 50 || previous - angle >= 3)
+    }
+}
+
+// Independent of AC and the closed-lid service. Renew before the 30-second
+// IOKit timeout, retaining the previous lease only until its original deadline.
+struct IdleSleepLease {
+    private var renewedAt: TimeInterval?
+
+    func held(at now: TimeInterval) -> Bool {
+        guard let renewedAt else { return false }
+        return now < renewedAt + 30
+    }
+
+    mutating func update(needed: Bool, now: TimeInterval, renew: () -> Bool, release: () -> Void) {
+        guard needed else {
+            if renewedAt != nil { release() }
+            renewedAt = nil
+            return
+        }
+        if let renewedAt, now < renewedAt + 10 { return }
+        if renew() { renewedAt = now }
     }
 }
 
@@ -138,6 +163,7 @@ struct PowerSnapshot: Equatable {
     let seconds: Int
     var workToken: String? = nil
     var manualSeconds = 0
+    var idleSleepPrevented: Bool? = nil // No result until the menu app requests an idle hold.
     var graceMinutes = GracePeriod.defaultMinutes
     var disabledProviders: Set<WorkProvider> = []
     var activeProviders: Set<WorkProvider> = []
@@ -207,8 +233,12 @@ struct PowerSnapshot: Equatable {
         paused || hook == .changed || needsRepair || ["thermal", "low-battery", "battery-unknown", "no-console-owner",
              "manual-override", "external-change", "stopping", "stopped"].contains(service)
     }
+    var canProtectIdleTask: Bool {
+        lidClosed == false && hasAutoWork && serviceReady && stateReadable && nextExpiry != nil
+    }
+    var idleProtectionActive: Bool { idleSleepPrevented == true && canProtectIdleTask }
     var protectedWork: Bool {
-        working && (hook == .original || (service == "active" && disabled == true))
+        working && (hook == .original || (service == "active" && disabled == true) || idleProtectionActive)
     }
     static func token(_ active: [String:Any]) -> String? {
         var rows = [String]()
@@ -232,6 +262,7 @@ struct PowerSnapshot: Equatable {
             return L("Using Amphetamine · Ready to switch")
         }
         if paused { return L("Keep Awake paused") }
+        if idleProtectionActive { return L("Keeping Mac awake") }
         switch service {
         case "thermal": return L("Keep Awake stopped due to high temperature")
         case "low-battery": return L("Keep Awake stopped below 20% battery")

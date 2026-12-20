@@ -494,6 +494,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
 
     @MainActor private func currentSettings() -> SettingsState {
         var power = PowerSnapshot.read()
+        power.idleSleepPrevented = ac.idleSleepPrevented
         if startingDetection {
             power.codexHistory = "checking"
             power.codexTrust = nil

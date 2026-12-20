@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface HSACAssertion : NSObject
 - (BOOL)renew;
+- (BOOL)renewIdle;
 - (void)releaseRequest;
 @end
 

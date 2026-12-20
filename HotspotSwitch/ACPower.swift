@@ -6,6 +6,13 @@ import SystemConfiguration
 @MainActor
 final class ACPower: NSObject {
     private let assertion = HSACAssertion()
+    private let idleAssertion = HSACAssertion()
+    private var idleLease = IdleSleepLease()
+    private var idleOnly = false
+    private var idleRequested = false
+    var idleSleepPrevented: Bool? {
+        idleRequested ? idleLease.held(at: ProcessInfo.processInfo.systemUptime) : nil
+    }
     private let sensorQueue = DispatchQueue(label: "local.yongza.HotspotSwitch.angle", qos: .userInitiated)
     private let legacyQueue = DispatchQueue(label: "local.yongza.HotspotSwitch.legacyAC")
     private var sensorTimer: DispatchSourceTimer?
@@ -41,7 +48,19 @@ final class ACPower: NSObject {
                       owner: owner, paused: power.acPaused, keepOnAC: AppPreferences.keepOnAC)
     }
     func start(log: @escaping (String) -> Void) {
+        guard timer == nil else { return }
         self.log = log
+        startPolling(idleOnly: false)
+    }
+    // Standalone alongside a release that already manages AC, the sensor,
+    // and worker handoffs. Never signal or clear the other process's leases.
+    func startIdleOnly() {
+        guard timer == nil else { return }
+        startPolling(idleOnly: true)
+    }
+    private func startPolling(idleOnly: Bool) {
+        self.idleOnly = idleOnly
+        sleeping = false
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
         nc.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
@@ -57,10 +76,13 @@ final class ACPower: NSObject {
         poll()
     }
     func stop() {
+        guard timer != nil else { return }
         timer?.invalidate()
         timer = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
+        updateIdle(false)
+        guard !idleOnly else { return }
         sense(false)
         assertion.releaseRequest()
         if movement.arming { lidQueue.sync { _ = PowerResources.run(.syncLid) } }
@@ -68,7 +90,12 @@ final class ACPower: NSObject {
         if sentLegacy { legacyQueue.sync { _ = PowerResources.run(.legacyAC(false)) } }
         holding = false
     }
-    @objc private func sleep() { sleeping = true; sense(false) }
+    private func updateIdle(_ needed: Bool) {
+        idleRequested = needed
+        idleLease.update(needed: needed, now: ProcessInfo.processInfo.systemUptime,
+                         renew: idleAssertion.renewIdle, release: idleAssertion.releaseRequest)
+    }
+    @objc private func sleep() { sleeping = true; updateIdle(false); sense(false) }
     @objc private func wake() { sleeping = false; refreshAt = 0; poll() }
 
     // Watch while on AC or while actual work is in progress, including the
@@ -143,6 +170,8 @@ final class ACPower: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         let power = PowerSnapshot.read()
         var sample = Self.sample(power)
+        updateIdle(!sleeping && sample.needsIdleProtection(power))
+        guard !idleOnly else { return }
         if power.service == "external-change" || power.service == "manual-override" { manualOverride = true }
         if sample.lid == false || sample.powered == false { manualOverride = false }
         if manualOverride { sample.paused = true }

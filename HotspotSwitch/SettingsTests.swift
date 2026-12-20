@@ -204,27 +204,38 @@ enum SettingsTests {
         var idle = sample(tools: [])
         idle.keepOnAC = false
         idle.hotspot = nil
-        check(idle.timerSwitchTitle == "잠자기 방지" && idle.timerSwitchMode == .timed(60))
-        check(idle.timerClock == nil && idle.automaticDetail == nil && idle.detectionDetail.contains("Codex"))
+        check(idle.timer.title == "잠자기 방지" && idle.timer.switchMode == .timed(60))
+        check(idle.timer.clock == nil && idle.automaticDetail == nil && idle.detectionDetail.contains("Codex"))
         for duration in [1, 15, 30, 60, 120, 1440] { check(idle.allowsManual(.timed(duration))) }
         check(!idle.allowsManual(.timed(0)) && !idle.allowsManual(.timed(1441)))
         check(idle.allowsManual(.unlimited) && !idle.allowsManual(.stop) && !idle.allowsManual(.add30))
 
         var timed = sample(tools: [], manual: 2912)
-        check(!timed.hasInactiveTimer && timed.timerSwitchMode == .stop && timed.timerSwitchTitle == "잠자기 방지 중")
-        check(timed.timerClock == "00:48:32" && timed.allowsManual(.stop))
+        check(!timed.hasInactiveTimer && timed.timer.switchMode == .stop && timed.timer.title == "잠자기 방지 중")
+        check(timed.timer.clock == "00:48:32" && timed.allowsManual(.stop))
         check(timed.allowsManual(.add30) && timed.allowsManual(.add60))
         check(!timed.allowsManual(.timed(60)) && !timed.allowsManual(.unlimited))
         timed.power.manualSeconds = 86400
-        check(timed.timerClock == "24:00:00" && !timed.allowsManual(.add60))
+        check(timed.timer.clock == "24:00:00" && !timed.allowsManual(.add60))
         timed.power.manualSeconds = -1
-        check(timed.timerClock == nil && timed.allowsManual(.stop) && !timed.allowsManual(.add30))
+        check(timed.timer.clock == nil && timed.allowsManual(.stop) && !timed.allowsManual(.add30))
         timed.busy = true
         check(!timed.allowsManual(.stop) && !timed.allowsManual(.add60))
 
+        for closed in [true, false] {
+            for ac in [true, false] {
+                let off = sample(closed: closed, ac: ac)
+                check(off.timer.title == "잠자기 방지" && off.timer.switchMode == .timed(60))
+                let on = sample(closed: closed, ac: ac, manual: 3600)
+                check(on.timer.title == "잠자기 방지 중" && on.timer.switchMode == .stop)
+                check(on.timer.detail.contains("덮개") && on.timer.detail.contains("설정한 시간"))
+                check(on.powerOn && on.timer.clock == "01:00:00")
+            }
+        }
+        check(sample(manual: -1).timer.detail.contains("직접"))
         var mixed = sample(manual: 1)
-        check(mixed.timerSwitchTitle == "수동 타이머" && mixed.timerClock == "00:00:01")
-        check(mixed.detectionDetail.contains("Codex") && mixed.automaticDetail?.contains("덮개") == true)
+        check(mixed.timer.title == "잠자기 방지 중" && mixed.timer.clock == "00:00:01")
+        check(mixed.detectionDetail.contains("Codex") && mixed.automaticDetail?.contains("자동 감지") == true)
         mixed.power.nextExpiry = 1400
         check(mixed.allowsManual(.extend, now: 1000) && !mixed.allowsManual(.extend, now: 1401))
         mixed.power.manualSeconds = 0
@@ -251,6 +262,23 @@ enum SettingsTests {
             check(open.powerDetail == "맥북을 닫아도 작업은 계속됩니다.")
             check(open.menuNetwork == "Wi-Fi" && open.menuRemote == nil)
         }
+        var detecting = sample()
+        detecting.power.nextExpiry = Date().timeIntervalSince1970 + 4000
+        detecting.power.idleSleepPrevented = true
+        check(detecting.powerOn && detecting.header.style == .active && detecting.timer.title == "잠자기 방지")
+        check(detecting.automaticDetail == L("Detected tasks are keeping your Mac awake."))
+        detecting.power.idleSleepPrevented = false
+        check(!detecting.powerOn && detecting.header.style == .attention && detecting.automaticDetail == nil)
+        detecting.power.idleSleepPrevented = true
+        detecting.power.manualSeconds = 60
+        check(detecting.header.style == .pending && detecting.hasInactiveTimer)
+        var concurrent = sample(manual: 60)
+        concurrent.power.nextExpiry = detecting.power.nextExpiry
+        concurrent.power.idleSleepPrevented = true
+        check(concurrent.header.style == .timer && !concurrent.hasInactiveTimer)
+        check(concurrent.automaticDetail?.contains("자동 감지") == true)
+        detecting.power.service = "low-battery"
+        check(!detecting.powerOn && detecting.automaticDetail == nil && detecting.header.style == .safety)
         var fresh = sample(ac: true, tools: [])
         fresh.keepOnAC = false
         fresh.hotspot = nil
@@ -867,8 +895,11 @@ enum SettingsTests {
         var paused = fresh
         paused.power = PowerSnapshot(hook: .integrated, service: "idle", disabled: false, lidClosed: false,
                                      paused: true, active: 0, seconds: 0, manualSeconds: 1800)
+        var detecting = sample()
+        detecting.power.nextExpiry = Date().timeIntervalSince1970 + 4000
+        detecting.power.idleSleepPrevented = true
         let cases: [(String, SettingsState)] = [
-            ("fresh", fresh), ("countdown", countdown), ("paused", paused),
+            ("detecting", detecting), ("fresh", fresh), ("countdown", countdown), ("paused", paused),
             ("near-limit", sample(tools: [], manual: 85800)),
             ("stopped", sample(tools: [], manual: -1, service: "thermal")),
             ("missing", sample(tools: [], service: "missing")),
