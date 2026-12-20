@@ -26,8 +26,6 @@ enum SettingsTests {
         prefs.set(true, forKey: "RemoteScreenDisabled")
         AppPreferences.prepare(prefs, previous: true)
         check(prefs.bool(forKey: AppPreferences.ac) && prefs.bool(forKey: "RemoteScreenDisabled"))
-        let absent = URL(fileURLWithPath: "/nonexistent/" + suite)
-        check(AppPreferences.detected(home: absent, system: absent).isEmpty)
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--setup-previews" {
@@ -39,9 +37,9 @@ enum SettingsTests {
             renderHookSamples(to: CommandLine.arguments[2])
             return
         }
-        try! checkDesktopDetection()
         try! checkApprovalMonitor()
         checkGuide()
+        checkTimerMenu()
         checkTaskTrials()
         check(LoginItem(.notRegistered) == .disabled)
         check(LoginItem(.enabled) == .enabled)
@@ -202,6 +200,50 @@ enum SettingsTests {
             currentLink: .connected(closed && !ac ? phone : WiFi(id: Data("Test".utf8), security: 0)), hotspot: phone)
     }
 
+    private static func checkTimerMenu() {
+        var idle = sample(tools: [])
+        idle.keepOnAC = false
+        idle.hotspot = nil
+        check(idle.timerSwitchTitle == "잠자기 방지" && idle.timerSwitchMode == .timed(60))
+        check(idle.timerClock == nil && idle.automaticDetail == nil && idle.detectionDetail.contains("Codex"))
+        for duration in [1, 15, 30, 60, 120, 1440] { check(idle.allowsManual(.timed(duration))) }
+        check(!idle.allowsManual(.timed(0)) && !idle.allowsManual(.timed(1441)))
+        check(idle.allowsManual(.unlimited) && !idle.allowsManual(.stop) && !idle.allowsManual(.add30))
+
+        var timed = sample(tools: [], manual: 2912)
+        check(!timed.hasInactiveTimer && timed.timerSwitchMode == .stop && timed.timerSwitchTitle == "잠자기 방지 중")
+        check(timed.timerClock == "00:48:32" && timed.allowsManual(.stop))
+        check(timed.allowsManual(.add30) && timed.allowsManual(.add60))
+        check(!timed.allowsManual(.timed(60)) && !timed.allowsManual(.unlimited))
+        timed.power.manualSeconds = 86400
+        check(timed.timerClock == "24:00:00" && !timed.allowsManual(.add60))
+        timed.power.manualSeconds = -1
+        check(timed.timerClock == nil && timed.allowsManual(.stop) && !timed.allowsManual(.add30))
+        timed.busy = true
+        check(!timed.allowsManual(.stop) && !timed.allowsManual(.add60))
+
+        var mixed = sample(manual: 1)
+        check(mixed.timerSwitchTitle == "수동 타이머" && mixed.timerClock == "00:00:01")
+        check(mixed.detectionDetail.contains("Codex") && mixed.automaticDetail?.contains("덮개") == true)
+        mixed.power.nextExpiry = 1400
+        check(mixed.allowsManual(.extend, now: 1000) && !mixed.allowsManual(.extend, now: 1401))
+        mixed.power.manualSeconds = 0
+        mixed.power.service = "idle"
+        // The service has released its request but another setting still prevents sleep.
+        check(mixed.header.style == .attention && mixed.automaticDetail == nil)
+        mixed = sample()
+        check(mixed.automaticDetail != nil && !mixed.allowsManual(.add30) && !mixed.allowsManual(.stop))
+        check(sample(closed: true, manual: 60).automaticDetail?.contains("작업") == true)
+        check(sample(closed: true, ac: true, tools: [], manual: 60).automaticDetail?.contains("전원") == true)
+        check(sample(closed: true, tools: [], grace: 180, manual: 60).automaticDetail?.contains("3분") == true)
+        for service in ["thermal", "low-battery", "battery-unknown", "missing", "wrong-owner", "stale"] {
+            let blocked = sample(manual: 120, service: service)
+            check(!blocked.allowsManual(.add60) && !blocked.allowsManual(.add30))
+            check(blocked.automaticDetail == nil && blocked.hasInactiveTimer)
+            check(blocked.allowsManual(.stop) && !sample(service: service).allowsManual(.timed(60)))
+        }
+    }
+
     private static func checkPresentation() {
         for ac in [false, true] {
             let open = sample(ac: ac)
@@ -235,7 +277,7 @@ enum SettingsTests {
         protected.keepOnAC = false
         check(protected.powerTitle == "이동하며 작업 중")
         let idle = sample(tools: [])
-        check(idle.toolNames == "없음" && idle.powerDetail == "작업이 없어 잠자면서 이동합니다.")
+        check(idle.toolNames == "없음" && idle.powerDetail == "진행 중인 작업이 없어 Mac이 잠자기에 들어갈 수 있습니다.")
         var moving = sample(closed: true)
         check(moving.powerOn && moving.powerTitle == "이동하며 작업 중")
         check(moving.powerDetail == "작업이 끝난 후 20분 기다립니다.")
@@ -262,7 +304,7 @@ enum SettingsTests {
         check(unlimited.powerTitle == "잠자기 방지 중" && unlimited.powerDetail == "직접 해제할 때까지 깨어 있습니다.")
         for service in ["low-battery", "thermal", "battery-unknown"] {
             let stopped = sample(closed: true, ac: true, manual: -1, service: service)
-            check(stopped.powerTitle == "이동 작업 불가" && !stopped.canStart && !stopped.powerOn)
+            check(stopped.powerTitle == "잠자기 방지 중단" && !stopped.canStart && !stopped.powerOn)
         }
         for service in ["idle", "stale", "missing", "preexisting", "external-change"] {
             let stopped = sample(closed: true, service: service)
@@ -499,30 +541,6 @@ enum SettingsTests {
         }
     }
 
-    private static func checkDesktopDetection() throws {
-        let manager = FileManager.default
-        let base = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try manager.createDirectory(at: base, withIntermediateDirectories: false)
-        defer { try? manager.removeItem(at: base) }
-        let home = base.appendingPathComponent("home")
-        let system = base.appendingPathComponent("system")
-        let apps: [(String, WorkProvider)] = [
-            ("Claude", .claude), ("Antigravity IDE", .antigravity),
-            ("Antigravity", .antigravity), ("Codex", .codex)
-        ]
-        for root in [home, system] {
-            for (name, tool) in apps {
-                let contents = root.appendingPathComponent("Applications/\(name).app/Contents")
-                try manager.createDirectory(at: contents, withIntermediateDirectories: true)
-                let plist = contents.appendingPathComponent("Info.plist")
-                try Data().write(to: plist)
-                check(AppPreferences.detected(home: home, system: system) == [tool])
-                try manager.removeItem(at: plist)
-                check(AppPreferences.detected(home: home, system: system).isEmpty)
-            }
-        }
-    }
-
     private static func checkTaskTrials() {
         var state = sample(tools: [])
         check(state.taskTrial(.codex) == nil && state.taskTrial(.gemini) == nil)
@@ -583,31 +601,29 @@ enum SettingsTests {
         var actions: [SettingsAction] = []
         let model = SettingsModel(read: { s }, handle: { actions.append($0) })
         let detected: Set<WorkProvider> = [.codex, .claude]
-        model.beginGuide(.firstRun, detected: detected)
-        check(model.guideStep == 1 && model.initialTools == [.claude])
-        check(model.guideRequests(detected) == nil)
+        model.beginGuide(.firstRun)
+        check(model.guideStep == 1 && model.initialTools.isEmpty && model.guideConnected.isEmpty)
+        check(model.guideRequests(detected) == nil && model.canGetStarted)
         model.guideNext()
-        check(model.guideStep == 2)
-        model.guideBack()
         check(model.guideStep == 1)
-        model.guideNext()
-        model.guideNext()
-        model.guideNext()
-        check(model.guideStep == 3 && model.guideRequests(detected) == detected)
+        var menuOpens = 0
+        for service in ["missing", "low-battery", "thermal", "battery-unknown", "service-mismatch"] {
+            s.power.service = service
+            model.refresh()
+            check(!model.canGetStarted)
+            model.finishFirstRun { menuOpens += 1 }
+            check(menuOpens == 0 && model.showWelcome)
+        }
+        s.power.service = "idle"
         s.busy = true
         model.refresh()
-        model.guideBack()
-        check(model.guideStep == 3 && model.guideRequests(detected) == nil)
+        check(!model.canGetStarted)
         s.busy = false
         model.refresh()
-        model.recordGuideResult(requested: detected, failed: [.claude], ready: true)
-        check(model.guideStep == 3 && model.guideConnected == [.codex])
-        check(model.guideRequests(detected) == [.claude])
-        model.recordGuideResult(requested: [.claude], failed: [], ready: true)
-        model.guideBack()
-        check(model.guideStep == 4 && model.guideConnected == detected && model.guideFailed.isEmpty)
-        check(model.guideRequests(detected) == nil)
-        model.showWelcome = false
+        model.finishFirstRun { menuOpens += 1 }
+        check(!model.showWelcome && menuOpens == 1)
+        model.finishFirstRun { menuOpens += 1 }
+        check(menuOpens == 1 && actions.isEmpty)
         model.beginGuide(.review)
         check(model.reviewingGuide && model.guideConnected == [.codex] && model.initialTools == [.codex])
         for step in 1...4 {
@@ -620,25 +636,27 @@ enum SettingsTests {
         model.beginGuide(.migration)
         model.guideBack()
         check(model.upgrading && model.guideStep == 3 && model.initialTools == [.claude])
-        model.showWelcome = false
-        model.beginGuide(.firstRun)
-        model.guideNext()
-        model.guideNext()
-        model.recordGuideResult(requested: [], failed: [], ready: false)
-        check(model.guideStep == 3 && model.guideRequests([]) == [])
-        model.recordGuideResult(requested: [], failed: [], ready: true)
-        check(model.guideStep == 4 && model.guideConnected.isEmpty && actions.isEmpty)
+        check(!model.canGetStarted && model.guideRequests(detected) == detected)
+        s.busy = true
+        model.refresh()
+        check(model.guideRequests(detected) == nil)
+        s.busy = false
+        model.refresh()
+        model.recordGuideResult(requested: detected, failed: [.claude])
+        check(model.guideStep == 3 && model.guideConnected == [.codex])
+        check(model.guideRequests(detected) == [.claude])
+        model.recordGuideResult(requested: [.claude], failed: [])
+        check(model.guideStep == 3 && model.guideConnected == detected && model.guideFailed.isEmpty)
         model.showWelcome = false
         s.hookStatus["codex"] = "ready"
         model.beginGuide(.firstRun)
-        check(model.initialTools == [.codex] && model.guideConnected == [.codex])
-        model.guideNext()
-        model.guideNext()
-        check(model.guideRequests(detected) == [.claude])
-        model.showWelcome = false
-        s.power.disabledProviders = [.codex]
-        model.beginGuide(.firstRun, detected: [.codex])
-        check(model.initialTools.isEmpty && model.guideConnected.isEmpty)
+        check(model.initialTools.isEmpty && model.guideConnected.isEmpty && model.state.detects(.codex))
+        check(model.guideRequests(detected) == nil && actions.isEmpty)
+        s.power.service = "missing"
+        model.refresh()
+        var closed = false
+        model.finishFirstRun(skipping: true) { closed = true }
+        check(!model.showWelcome && closed && menuOpens == 1 && actions.isEmpty)
     }
 
     // Capture the actual collapsed row, without loading or embedding its own example.
@@ -715,7 +733,14 @@ enum SettingsTests {
             win.close()
         }
         let tools: Set<WorkProvider> = [.codex, .claude, .antigravity]
-        model.beginGuide(.firstRun, detected: tools)
+        model.beginGuide(.firstRun)
+        capture(WelcomeView(model: model, selected: []), "first-run")
+        s.power.service = "missing"
+        model.refresh()
+        capture(WelcomeView(model: model, selected: []), "first-install")
+        s.power.service = "idle"
+        model.showWelcome = false
+        model.beginGuide(.review)
         capture(WelcomeView(model: model, selected: tools), "welcome")
         model.guideNext()
         capture(WelcomeView(model: model, selected: tools), "guide-2")
@@ -729,7 +754,9 @@ enum SettingsTests {
         s.hookStatus = Dictionary(uniqueKeysWithValues: tools.map { ($0.rawValue, "ready") })
         s.power.codexHookChecks = Dictionary(uniqueKeysWithValues: CodexHook.allCases.map { ($0.rawValue, "review") })
         model.refresh()
-        model.recordGuideResult(requested: tools, failed: [], ready: true)
+        model.showWelcome = false
+        model.beginGuide(.review)
+        for _ in 1...3 { model.guideNext() }
         capture(WelcomeView(model: model, selected: tools), "guide-4")
         s.missingProviders = []
         model.refresh()
@@ -778,10 +805,9 @@ enum SettingsTests {
         s.power.codexHookChecks = [:]
         model.refresh()
         model.showWelcome = false
-        model.beginGuide(.firstRun)
-        model.guideNext()
-        model.guideNext()
-        model.recordGuideResult(requested: [], failed: [], ready: true)
+        s.missingProviders = Set(WorkProvider.allCases)
+        model.beginGuide(.review)
+        for _ in 1...3 { model.guideNext() }
         capture(WelcomeView(model: model, selected: []), "guide-manual")
         model.showWelcome = false
         model.beginGuide(.migration)
@@ -827,13 +853,25 @@ enum SettingsTests {
     }
 
     private static func renderMenus(to path: String) {
+        var fresh = sample(tools: [])
+        fresh.keepOnAC = false
+        fresh.hotspot = nil
+        var countdown = fresh
+        countdown.power = sample(tools: [], manual: 2912).power
+        var paused = fresh
+        paused.power = PowerSnapshot(hook: .integrated, service: "idle", disabled: false, lidClosed: false,
+                                     paused: true, active: 0, seconds: 0, manualSeconds: 1800)
         let cases: [(String, SettingsState)] = [
+            ("fresh", fresh), ("countdown", countdown), ("paused", paused),
+            ("near-limit", sample(tools: [], manual: 85800)),
+            ("stopped", sample(tools: [], manual: -1, service: "thermal")),
+            ("missing", sample(tools: [], service: "missing")),
             ("open", sample(ac: true)), ("idle", sample(tools: [])),
             ("moving", sample(closed: true)), ("grace", sample(closed: true, tools: [], grace: 1080)),
             ("powered", sample(closed: true, ac: true, tools: [])), ("timed", sample(manual: 2700)),
             ("unlimited", sample(manual: -1)), ("manual", sample(ac: true)),
             ("low", sample(service: "low-battery")), ("all-tools", sample(tools: Set(WorkProvider.allCases))),
-            ("light", sample(closed: true))
+            ("light", sample(closed: true)), ("fresh-light", fresh)
         ]
         for (name, sample) in cases {
             let model = SettingsModel(read: { sample }, handle: { _ in preconditionFailure() })
@@ -842,7 +880,7 @@ enum SettingsTests {
             let controller = NSHostingController(rootView: view)
             let win = NSWindow(contentViewController: controller)
             win.isReleasedWhenClosed = false
-            win.appearance = NSAppearance(named: name == "light" ? .aqua : .darkAqua)
+            win.appearance = NSAppearance(named: name.hasSuffix("light") ? .aqua : .darkAqua)
             let content = controller.view
             win.setContentSize(content.fittingSize)
             win.orderFront(nil)

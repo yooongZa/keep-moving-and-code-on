@@ -63,43 +63,43 @@ final class SettingsModel: ObservableObject {
         if state != next { state = next }
         updateMonitoring()
     }
-    func beginGuide(_ mode: GuideMode, detected: Set<WorkProvider> = []) {
+    func beginGuide(_ mode: GuideMode) {
         guard !showWelcome else { return }
         refresh()
         guideMode = mode
         guideStep = upgrading ? 3 : 1
         guideFailed = []
         guideConnected = reviewingGuide ? Set(WorkProvider.allCases.filter(state.detects)) : []
-        switch mode {
-        case .firstRun:
-            // Finding Codex on disk does not grant access to local task history.
-            if state.hookStatus["codex"] == "ready" && state.detects(.codex) {
-                guideConnected.insert(.codex)
-            }
-            initialTools = detected.subtracting([.codex]).union(guideConnected)
-        case .migration: initialTools = state.upgrades
-        case .review: initialTools = guideConnected
-        }
+        initialTools = upgrading ? state.upgrades : guideConnected
         showWelcome = true
     }
+
+    var canGetStarted: Bool {
+        showWelcome && guideMode == .firstRun && !state.busy && !state.installing && state.power.serviceReady
+    }
+
+    func finishFirstRun(skipping: Bool = false, completion: () -> Void) {
+        guard showWelcome, guideMode == .firstRun, skipping || canGetStarted else { return }
+        showWelcome = false
+        completion()
+    }
+
     func guideNext() {
-        guard showWelcome, !state.busy, !upgrading, guideStep < (reviewingGuide ? 4 : 3) else { return }
+        guard showWelcome, !state.busy, reviewingGuide, guideStep < 4 else { return }
         guideStep += 1
     }
     func guideBack() {
-        guard showWelcome, !state.busy, !upgrading, guideStep > 1,
-              guideStep < 4 || reviewingGuide else { return }
+        guard showWelcome, !state.busy, reviewingGuide, guideStep > 1 else { return }
         guideStep -= 1
     }
     func guideRequests(_ selected: Set<WorkProvider>) -> Set<WorkProvider>? {
-        guard showWelcome, !reviewingGuide, guideStep == 3, !state.busy else { return nil }
+        guard showWelcome, upgrading, guideStep == 3, !state.busy else { return nil }
         return guideFailed.isEmpty ? selected.subtracting(guideConnected) : guideFailed
     }
-    func recordGuideResult(requested: Set<WorkProvider>, failed: Set<WorkProvider>, ready: Bool) {
-        guard showWelcome, !reviewingGuide, guideStep == 3 else { return }
+    func recordGuideResult(requested: Set<WorkProvider>, failed: Set<WorkProvider>) {
+        guard showWelcome, upgrading, guideStep == 3 else { return }
         guideConnected.formUnion(requested.subtracting(failed))
         guideFailed = failed
-        if ready && failed.isEmpty && !upgrading { guideStep = 4 }
     }
     func perform(_ action: SettingsAction) {
         handle(action)
@@ -151,59 +151,76 @@ struct StatusMenu: View {
     }
 
     @ViewBuilder private var overview: some View {
-        Button { select(.power) } label: {
-            PowerSummary(header: s.header)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18).padding(.vertical, 18)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(L("Open Keep Awake settings"))
-        .accessibilityIdentifier("power-summary")
-        separator
-        VStack(spacing: 0) {
-            if let tools = s.toolNames {
-                row(.power, "chevron.left.forwardslash.chevron.right", L("Tools"), tools)
+        VStack(spacing: 13) {
+            if showsPowerStatus {
+                Button { select(.power) } label: {
+                    PowerSummary(header: s.header)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Open Keep Awake settings"))
+                .accessibilityIdentifier("power-summary")
             }
-            row(.hotspot, s.connectedToPhone || [.switching, .retrying].contains(s.note) ? "personalhotspot" : "wifi",
-                L("Network"), s.menuNetwork)
-            if let screen = s.menuRemote { row(.remote, "display", L("Remote display"), screen) }
+            if s.hasInactiveTimer {
+                HStack {
+                    Text(s.power.manualSummary ?? "").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(L("Stop timer")) { model.perform(.manual(.stop)) }
+                        .disabled(!s.allowsManual(.stop))
+                        .accessibilityIdentifier("manual-stop")
+                }
+            } else if s.canStart || s.timerSet {
+                timerSwitch
+                if let clock = s.timerClock {
+                    Text(clock)
+                        .font(.system(size: 36, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .accessibilityLabel(s.power.manualSummary ?? clock)
+                        .accessibilityIdentifier("timer-clock")
+                    if s.allowsManual(.add30) {
+                        HStack(spacing: 8) {
+                            if s.power.manualSeconds < 86400 - 1800 {
+                                timerButton("+" + PowerHeader.duration(30), "manual-add-30") { model.perform(.manual(.add30)) }
+                            }
+                            let label = s.power.manualSeconds > 86400 - 3600 ? L("Extend to 24 hr") : "+" + PowerHeader.duration(60)
+                            timerButton(label, "manual-add-60") { model.perform(.manual(.add60)) }
+                        }
+                    }
+                } else if !s.timerSet {
+                    presets
+                }
+            }
+            if let detail = s.automaticDetail {
+                Label(detail, systemImage: "bolt.fill")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if s.power.paused && s.canConfigure && s.power.serviceReady {
+                Button(L("Resume Keep Awake")) { model.perform(.power) }
+            } else if !s.canStart && !s.timerSet && !s.busy && !s.installing && s.header.style == .attention {
+                Button(L("Open Keep Awake settings")) { select(.power) }
+            }
         }
-        .padding(.horizontal, 7).padding(.vertical, 6)
+        .padding(.horizontal, 18).padding(.vertical, 16)
         if let minutes = s.power.expiring(at: Date().timeIntervalSince1970) {
             separator
             VStack(alignment: .leading, spacing: 7) {
                 Text(L("Without activity, task detection ends in {0} min.", "\(minutes)"))
                     .fixedSize(horizontal: false, vertical: true)
                 Button(L("Stay awake for one hour")) { model.perform(.manual(.extend)) }
-                    .disabled(!s.canConfigure || !s.power.serviceReady)
+                    .disabled(!s.allowsManual(.extend))
                     .accessibilityIdentifier("extend-work")
             }.padding(12)
         }
-        if s.canStart || s.power.manualSeconds != 0 {
-            separator
-            let stopping = s.power.manualSeconds != 0
-            Button {
-                if !stopping { showManual = true }
-                else { model.perform(.manual(.stop)) }
-            } label: {
-                HStack(spacing: 11) {
-                    symbol(stopping ? "stop.circle" : "timer")
-                    Text(stopping ? L("Stop timer") : L("Set a timer"))
-                        .font(.system(size: 14.5, weight: .medium))
-                    Spacer()
-                    if !stopping {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 12).frame(minHeight: 37)
-            }
-            .buttonStyle(StatusButton())
-            .disabled(stopping && !s.canConfigure)
-            .accessibilityIdentifier(stopping ? "manual-stop" : "manual-open")
-            .padding(.horizontal, 7).padding(.vertical, 5)
+        separator
+        VStack(spacing: 0) {
+            row(.power, "chevron.left.forwardslash.chevron.right", L("Automatic task detection"), s.detectionDetail)
+            row(.hotspot, "personalhotspot", L("iPhone hotspot"), s.hotspot == nil ? nil : s.menuNetwork)
+            if let screen = s.menuRemote { row(.remote, "display", L("Remote display"), screen) }
         }
+        .padding(.horizontal, 7).padding(.vertical, 6)
         separator
         HStack(spacing: 5) {
             Button { select(nil) } label: { command("gearshape", L("Settings…"), "⌘,") }
@@ -217,6 +234,74 @@ struct StatusMenu: View {
         }
         .buttonStyle(StatusButton())
         .padding(7)
+    }
+
+    private var showsPowerStatus: Bool {
+        // The timer and automatic detail below cover normal protection.
+        switch s.header.style {
+        case .ready, .active, .grace, .timer: return false
+        case .paused: return s.power.paused
+        case .attention, .pending, .safety: return true
+        }
+    }
+
+    private var timerSwitch: some View {
+        HStack(spacing: 11) {
+            Image(systemName: s.timerSet ? "timer" : "laptopcomputer")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(.white).frame(width: 39, height: 39)
+                .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(s.timerSwitchTitle).font(.system(size: 18, weight: .semibold))
+                if !s.timerSet || s.power.manualSeconds < 0 {
+                    Text(s.timerSet ? L("Until stopped") : L("Switch on for 1 hour"))
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            Toggle(s.timerSwitchTitle, isOn: Binding(get: { s.timerSet }, set: { enabled in
+                guard enabled != s.timerSet else { return }
+                model.perform(.manual(s.timerSwitchMode))
+            }))
+            .toggleStyle(.switch).labelsHidden().controlSize(.large)
+            .disabled(!s.allowsManual(s.timerSwitchMode))
+            .help(s.timerSet ? L("Stop timer") : L("Stay awake for one hour"))
+            .accessibilityLabel(s.timerSet ? L("Stop timer") : L("Stay awake for one hour"))
+            .accessibilityIdentifier("timer-switch")
+        }
+    }
+
+    private var presets: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 7) {
+                ForEach([15, 30, 60, 120], id: \.self) { minutes in
+                    timerButton(PowerHeader.duration(minutes), "manual-\(minutes)") {
+                        model.perform(.manual(.timed(minutes)))
+                    }
+                }
+            }
+            HStack(spacing: 7) {
+                timerButton(L("Custom…"), "manual-open", icon: "slider.horizontal.3") { showManual = true }
+                timerButton(L("Unlimited"), "manual-unlimited", icon: "infinity") { model.perform(.manual(.unlimited)) }
+            }
+        }
+    }
+
+    private func timerButton(_ title: String, _ id: String, icon: String? = nil,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).accessibilityHidden(true) }
+                Text(title)
+            }
+            .font(.system(size: 13, weight: .medium))
+            .frame(maxWidth: .infinity, minHeight: 33)
+            .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(StatusButton())
+        .accessibilityIdentifier(id)
     }
 
     private var separator: some View { Divider().padding(.horizontal, 17) }
@@ -234,15 +319,20 @@ struct StatusMenu: View {
         }.padding(.horizontal, 12).frame(minHeight: 35)
     }
 
-    private func row(_ page: SettingsPage, _ icon: String, _ title: String, _ value: String) -> some View {
+    private func row(_ page: SettingsPage, _ icon: String, _ title: String, _ value: String?) -> some View {
         Button { select(page) } label: {
             HStack(spacing: 11) {
                 symbol(icon)
-                Text(title).font(.system(size: 14.5)).fixedSize()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 14, weight: .medium))
+                    if let value {
+                        Text(value).font(.system(size: 12)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Spacer(minLength: 0)
-                Text(value).font(.system(size: 14)).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.right").font(.caption.bold())
+                    .foregroundStyle(.tertiary).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 36)
         }
@@ -403,6 +493,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var timer: Timer?
     private var pageChange: AnyCancellable?
     private var userResized = false
+    private var showingFirstRun = false
     init(_ model: SettingsModel) {
         self.model = model
         super.init()
@@ -422,7 +513,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     // Keep the title bar still on tab changes. A manual resize takes precedence
     // for the lifetime of this settings window, including later openings.
     private func sizeForPage(_ page: SettingsPage) {
-        guard let panel = window, !userResized, !panel.inLiveResize else { return }
+        guard let panel = window, !showingFirstRun, !userResized, !panel.inLiveResize else { return }
         let old = panel.frame
         var content = panel.contentRect(forFrameRect: old)
         content.size.height = height(for: page)
@@ -435,7 +526,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     func show(_ page: SettingsPage?) {
         model.refresh()
         if let page { model.page = page }
-        if window == nil {
+        if model.showWelcome && model.guideMode == .firstRun && !showingFirstRun {
+            // Keep optional tools and permissions out of sight until requested.
+            window?.close()
+            showingFirstRun = true
+            let content = NSHostingController(rootView: WelcomeView(model: model, selected: []))
+            let panel = NSWindow(contentViewController: content)
+            panel.title = "KEEP MOVING AND CODE ON"
+            panel.styleMask = [.titled]
+            panel.isReleasedWhenClosed = false
+            panel.setContentSize(content.view.fittingSize)
+            panel.center()
+            panel.delegate = self
+            window = panel
+        } else if window == nil {
             let content = NSHostingController(rootView: SettingsContent(model: model))
             content.sizingOptions = []
             let panel = NSWindow(contentViewController: content)
@@ -463,7 +567,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
     @objc private func refresh() {
-        if window?.isVisible == true && window?.isMiniaturized == false { model.refresh() }
+        if window?.isVisible == true && window?.isMiniaturized == false {
+            model.refresh()
+            if showingFirstRun, let panel = window, let content = panel.contentView,
+               content.bounds.size != content.fittingSize {
+                panel.setContentSize(content.fittingSize)
+            }
+        }
     }
     func windowDidBecomeKey(_ notification: Notification) {
         model.revalidateApprovals()
@@ -472,6 +582,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         model.windowOpen = false
         timer?.invalidate()
         timer = nil
+        if showingFirstRun {
+            showingFirstRun = false
+            window = nil
+        }
         if model.state.editingPhone { model.perform(.editPhone(false)) }
     }
 }
@@ -654,7 +768,7 @@ struct SettingsContent: View {
             Spacer(minLength: 4)
             if s.power.hook == .integrated && !s.power.paused && s.power.service != "missing" {
                 Menu {
-                    Button(L("Pause protection…")) { model.perform(.power) }
+                    Button(L("Pause all protection…")) { model.perform(.power) }
                     if s.canFinish {
                         Button(L("Mark tasks as finished…")) { model.perform(.finish) }
                     }

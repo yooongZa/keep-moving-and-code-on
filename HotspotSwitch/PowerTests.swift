@@ -147,6 +147,8 @@ struct PowerTests {
         test(expiring.expiring(at: 200) == nil)
         test(state().serviceReady && !state(.integrated, "missing").serviceReady)
         test(PowerResources.Command.manual(.extend).argument == "manual-extend")
+        test(PowerResources.Command.manual(.add30).argument == "manual-add-30")
+        test(PowerResources.Command.manual(.add60).argument == "manual-add-60")
         test(state().canMaintain && !job.canMaintain && !state(closed: true).canMaintain)
         test(!state(seconds: 20).canMaintain && !manual.canMaintain)
         var recovering = state()

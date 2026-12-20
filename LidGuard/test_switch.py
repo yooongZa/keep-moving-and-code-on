@@ -173,13 +173,17 @@ class Transition(unittest.TestCase):
             timed = json.loads(self.state.read_text())
             self.assertTrue(time.time() < timed['manualUntil'] <= time.time()+60)
             self.assertEqual(timed['last_signal'], 'on')
+            switch.run('manual-add-30')
+            switch.run('manual-add-60')
+            self.assertEqual(json.loads(self.state.read_text())['manualUntil'],
+                             timed['manualUntil'] + 90 * 60)
             switch.run('manual-stop')
             switch.run('manual-unlimited')
             self.assertEqual(json.loads(self.state.read_text())['manualUntil'], -1)
             switch.run('pause')
             self.assertTrue(json.loads(self.state.read_text())['paused'])
         self.assertFalse((self.home/'.codex').exists())
-        self.assertEqual(os.read(self.fd, 64), b'1010')
+        self.assertEqual(os.read(self.fd, 64), b'111010')
 
     def test_failed_manual_start_is_not_saved(self):
         self.pipe.unlink()

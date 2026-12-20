@@ -138,7 +138,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             guard !model.state.upgrades.isEmpty else { return }
             model.beginGuide(.migration)
         } else {
-            model.beginGuide(.firstRun, detected: AppPreferences.detected())
+            model.beginGuide(.firstRun)
         }
         openSettings(.power)
     }
@@ -388,7 +388,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         model.showWelcome = false
     }
 
-    @MainActor private func completeWelcome(_ selected: Set<WorkProvider>, login: Bool) {
+    @MainActor private func completeWelcome(_ selected: Set<WorkProvider>) {
         guard !powerBusy, let tools = model.guideRequests(selected),
               PowerSnapshot.read().serviceReady else { return }
         powerBusy = true
@@ -399,15 +399,10 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             self.checkProviders(recover: tools.contains(.codex) && !failed.contains(.codex))
             defer { self.model.refresh() }
             let ready = PowerSnapshot.read().serviceReady
-            self.model.recordGuideResult(requested: tools, failed: Set(failed), ready: ready)
+            self.model.recordGuideResult(requested: tools, failed: Set(failed))
             guard failed.isEmpty, ready else {
                 self.powerNote(failed.isEmpty ? L("Check the power service and retry.") :
                     L("Check settings and retry · ") + failed.map(\.name).joined(separator: ", "))
-                return
-            }
-            if !self.model.upgrading {
-                self.markSetupReviewed()
-                if login { self.setLaunchAtLogin(true) }
                 return
             }
             self.closeWelcome()
@@ -578,14 +573,29 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         case .remove: manageService(remove: true)
         case .updateService: manageService(remove: false)
         case .updateApp: updater.check()
-        case .welcome(let tools, let login):
-            completeWelcome(tools, login: login)
+        case .getStarted:
+            model.refresh()
+            guard model.canGetStarted else { return }
+            UserDefaults.standard.set(true, forKey: AppPreferences.complete)
+            model.finishFirstRun { [weak self] in
+                guard let self else { return }
+                self.settings?.window?.close()
+                if !self.popover.isShown { self.toggleMenu() }
+            }
+        case .welcome(let tools):
+            completeWelcome(tools)
         case .finishGuide(let hotspot):
             guard !powerBusy, model.showWelcome, model.guideStep == 4 else { return }
             closeWelcome()
             if hotspot { model.page = .hotspot }
         case .skipSetup:
-            if !powerBusy { closeWelcome() }
+            guard !powerBusy, model.showWelcome else { return }
+            if model.guideMode == .firstRun {
+                UserDefaults.standard.set(true, forKey: AppPreferences.complete)
+                model.finishFirstRun(skipping: true) { [weak self] in self?.settings?.window?.close() }
+            } else {
+                closeWelcome()
+            }
         case .editPhone(let editing):
             guard !savingPhone, editingPhone != editing else { return }
             editPhone(editing)
@@ -634,10 +644,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             }
         case .manual(let mode):
             let state = currentSettings()
-            if mode == .extend {
-                guard state.canConfigure, state.power.serviceReady,
-                      state.power.expiring(at: Date().timeIntervalSince1970) != nil else { return }
-            } else if mode == .stop ? !state.canConfigure : !state.canStart { return }
+            guard state.allowsManual(mode) else { return }
             if mode == .stop && state.power.lidClosed != false {
                 let alert = NSAlert()
                 alert.messageText = L("Stop the manual Keep Awake timer?")

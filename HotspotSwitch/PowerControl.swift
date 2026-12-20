@@ -29,7 +29,7 @@ enum WorkProvider: String, CaseIterable {
 }
 
 enum ManualMode: Equatable {
-    case timed(Int), unlimited, stop, extend
+    case timed(Int), unlimited, stop, extend, add30, add60
 
     static func duration(_ text: String) -> ManualMode? {
         guard let minutes = Int(text.trimmingCharacters(in: .whitespaces)),
@@ -399,6 +399,8 @@ enum PowerResources {
             case .recoverCodex: return "recover-codex"
             case .checkCodexApproval: return "check-codex-approval"
             case .manual(.extend): return "manual-extend"
+            case .manual(.add30): return "manual-add-30"
+            case .manual(.add60): return "manual-add-60"
             case .syncLid: return "sync-lid"
             case .pause: return "pause"
             case .resume: return "resume"

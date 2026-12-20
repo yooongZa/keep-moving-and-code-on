@@ -76,6 +76,43 @@ class WorkModes(unittest.TestCase):
             self.assertEqual(self.state()['manualUntil'], expected)
             self.assertEqual(next(iter(self.state()['active'].values()))['expires'], deadline)
 
+    def test_add_time_uses_exact_manual_deadline_without_changing_work(self):
+        guard.hook(event('UserPromptSubmit', 'task'))
+        active = self.state()['active']
+        self.now = 100.25
+        guard.control('manual-15')
+        self.now += 37.5
+        guard.control('manual-add-30')
+        self.assertEqual(self.state()['manualUntil'], 100.25 + 45 * 60)
+        self.now += 13
+        guard.control('manual-add-60')
+        self.assertEqual(self.state()['manualUntil'], 100.25 + 105 * 60)
+        self.assertEqual(self.state()['active'], active)
+
+    def test_add_time_caps_remaining_day_and_never_shortens(self):
+        guard.control('manual-1430')
+        guard.control('manual-add-30')
+        limit = self.now + 1440 * 60
+        self.assertEqual(self.state()['manualUntil'], limit)
+        self.now -= 1  # Clock moved back since the last command.
+        guard.control('manual-add-60')
+        self.assertEqual(self.state()['manualUntil'], limit)
+
+    def test_add_time_only_changes_running_finite_timers(self):
+        for mode, elapsed, expected in [('stop', 0, 0), ('1', 60, 0), ('1', 61, 0),
+                                        ('unlimited', 0, -1)]:
+            guard.control('manual-' + mode)
+            self.now += elapsed
+            guard.control('manual-add-30')
+            self.assertEqual(self.state()['manualUntil'], expected)
+        guard.control('manual-15')
+        guard.control('pause')
+        guard.control('manual-add-60')
+        self.assertEqual(self.state()['manualUntil'], self.now + 900)
+        self.assertTrue(self.state()['paused'])
+        with self.assertRaises(ValueError):
+            guard.control('manual-add-15')
+
     def test_open_or_unknown_lid_tracks_jobs_without_starting_grace(self):
         for self.closed in (False, None):
             self.signals.clear()

@@ -22,32 +22,6 @@ enum AppPreferences {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() ==
             "b3c7f47d9b86e96a049de17522b7df3ec4f9f77048ac5312f0f9996420011614"
     }
-
-    static func detected(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                         system: URL = URL(fileURLWithPath: "/")) -> Set<WorkProvider> {
-        let manager = FileManager.default
-        let candidates: [(WorkProvider, [String], [String])] = [
-            (.codex, ["Codex"], ["codex"]), (.claude, ["Claude"], ["claude"]),
-            (.antigravity, ["Antigravity", "Antigravity IDE"], ["agy", "antigravity"]),
-            (.gemini, [], ["gemini"])
-        ]
-        let roots = [home, system]
-        let folders = ["opt/homebrew/bin", "usr/local/bin"].map { system.appendingPathComponent($0) }
-            + [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".claude/local"].map { home.appendingPathComponent($0) }
-        return Set(candidates.compactMap { tool, apps, commands in
-            if roots.contains(where: { root in
-                apps.contains { app in
-                    manager.fileExists(atPath: root.appendingPathComponent("Applications/\(app).app/Contents/Info.plist").path)
-                }
-            }) { return tool }
-            if tool == .codex && roots.contains(where: {
-                manager.isExecutableFile(atPath: $0.appendingPathComponent("Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex").path)
-            }) { return tool }
-            return folders.contains { folder in
-                commands.contains { manager.isExecutableFile(atPath: folder.appendingPathComponent($0).path) }
-            } ? tool : nil
-        })
-    }
 }
 
 extension WorkProvider {
@@ -459,7 +433,7 @@ struct HookGuide: View {
 struct WelcomeView: View {
     @ObservedObject var model: SettingsModel
     @State var selected: Set<WorkProvider>
-    @State private var login = true
+    @State private var awaitingService = false
     @State private var details = false
     @State private var conditions = false
 
@@ -471,6 +445,62 @@ struct WelcomeView: View {
     }
 
     var body: some View {
+        if model.guideMode == .firstRun {
+            firstRun
+        } else {
+            guide
+        }
+    }
+
+    private var firstRun: some View {
+        let power = model.state.power
+        let needsInstaller = power.service == "missing" || power.needsRepair
+        return VStack(alignment: .leading, spacing: 18) {
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 40, weight: .medium)).foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            heading(L("Your MacBook keeps working with the lid closed."),
+                    L("Choose a duration from the menu bar to keep downloads, video renders and AI tasks running."))
+            if power.serviceReady {
+                Label(L("Power service ready"), systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else if needsInstaller {
+                Label(L("Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it."),
+                      systemImage: "lock.shield")
+            } else {
+                Label(power.status, systemImage: "exclamationmark.triangle")
+            }
+            if !power.serviceReady, let message = model.state.message {
+                Text(message).font(.callout).foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack {
+                Button(L("Later")) { model.perform(.skipSetup) }
+                    .keyboardShortcut(.cancelAction).accessibilityIdentifier("guide-later")
+                Spacer()
+                if needsInstaller {
+                    Button(L("Install or Update Power Service…")) {
+                        awaitingService = true
+                        model.perform(.updateService)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("guide-install")
+                } else {
+                    Button(L("Get Started")) { model.perform(.getStarted) }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!model.canGetStarted)
+                        .accessibilityIdentifier("guide-start")
+                }
+            }.controlSize(.large)
+        }
+        .padding(26).frame(width: 440).fixedSize(horizontal: false, vertical: true)
+        .disabled(busy)
+        .onChange(of: model.canGetStarted) { _, ready in
+            if awaitingService && ready { model.perform(.getStarted) }
+        }
+    }
+
+    private var guide: some View {
         VStack(spacing: 0) {
             if !model.upgrading { progress }
             ScrollView {
@@ -561,43 +591,17 @@ struct WelcomeView: View {
         }.accessibilityElement(children: .combine)
     }
 
-    // An illustration only. The real timer starts from the menu bar.
     @ViewBuilder private var timerExample: some View {
-        heading(L("Stay awake for as long as you need"),
-                L("Click the laptop icon in the menu bar, then choose “{0}” and set a duration.", L("Set a timer")))
-        VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                Spacer()
-                Image(nsImage: MenuIcon.image()).padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
-                Image(systemName: "wifi")
-                Image(systemName: "battery.100percent")
-            }
-            .padding(.horizontal, 20).frame(height: 38).background(Color.primary.opacity(0.06))
-            VStack(spacing: 17) {
-                Text(L("Set a timer")).font(.headline)
-                Text(PowerHeader.duration(60)).font(.system(size: 28, weight: .semibold))
-                HStack(spacing: 6) {
-                    ForEach([15, 30, 60, 120], id: \.self) { value in
-                        Text(PowerHeader.duration(value))
-                            .foregroundStyle(value == 60 ? Color.accentColor : Color.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 30)
-                            .background((value == 60 ? Color.accentColor : Color.primary).opacity(0.10),
-                                        in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-                Text(L("Start")).font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 34).background(Color.blue, in: RoundedRectangle(cornerRadius: 9))
-            }
-            .padding(16).frame(width: 334)
-            .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
-            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
-            .padding(.vertical, 16)
+        heading(L("Stay awake for as long as you need"), L("Click the laptop icon in the menu bar."))
+        VStack(alignment: .leading, spacing: 20) {
+            Label(L("Turn on the switch for one hour."), systemImage: "switch.2")
+            Label(L("Select a duration to start immediately, or choose no limit."), systemImage: "timer")
+            Label(L("Turn off the switch to stop the timer. Automatic task detection stays on if you enabled it."),
+                  systemImage: "stop.circle")
         }
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .combine)
-        Text(L("To finish early, choose “{0}” from the menu.", L("Stop timer"))).foregroundStyle(.secondary)
+        .font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder private var taskSetup: some View {
@@ -646,15 +650,8 @@ struct WelcomeView: View {
             }
             if reviewing {
                 Text(L("You’re viewing your current settings.")).foregroundStyle(.secondary)
-            } else if !model.upgrading && model.guideFailed.isEmpty {
-                Text(selected.isEmpty ? L("Set a timer from the menu bar at any time.") : L("Deselect all tools to use timers only."))
-                    .font(.callout).foregroundStyle(.secondary)
             }
         }.padding(14).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-        if !model.upgrading {
-            Toggle(L("Start at login"), isOn: reviewing ? .constant(model.state.loginItem == .enabled) : $login)
-                .disabled(reviewing || model.state.loginItem == .unavailable)
-        }
         if !reviewing, let message = model.state.message {
             Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
@@ -663,7 +660,7 @@ struct WelcomeView: View {
     @ViewBuilder private var confirmation: some View {
         if model.guideConnected.isEmpty {
             heading(L("Start from the menu bar"),
-                    L("Choose a duration in “{0}”, then click “{1}”.", L("Set a timer"), L("Start")))
+                    L("Select a duration to start immediately, or choose no limit."))
             Image(systemName: "timer").font(.system(size: 54, weight: .light)).foregroundStyle(.tint)
                 .frame(maxWidth: .infinity, minHeight: 126)
                 .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
@@ -681,7 +678,7 @@ struct WelcomeView: View {
     private var applyTitle: String {
         if !model.guideFailed.isEmpty { return L("Retry") }
         if !selected.isEmpty { return L("Connect selected tools") }
-        return model.upgrading ? L("Keep current settings") : L("Use timers")
+        return L("Keep current settings")
     }
 
     private var navigation: some View {
@@ -706,7 +703,7 @@ struct WelcomeView: View {
                     .keyboardShortcut(.defaultAction).accessibilityIdentifier("guide-done")
             } else if step == 3 && !reviewing {
                 Button(applyTitle) {
-                    model.perform(.welcome(tools, !model.upgrading && login && model.state.loginItem != .unavailable))
+                    model.perform(.welcome(tools))
                 }
                 .keyboardShortcut(.defaultAction).disabled(!model.state.power.serviceReady)
                 .accessibilityIdentifier("guide-connect")

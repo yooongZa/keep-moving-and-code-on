@@ -25,7 +25,7 @@ enum SettingsAction: Equatable {
     case manual(ManualMode), provider(WorkProvider, Bool), grace(Int)
     case launchAtLogin(Bool), refreshHooks
     case location, check, login, log, keepOnAC(Bool), editPhone(Bool), remember(WiFi), forget
-    case welcome(Set<WorkProvider>, Bool), finishGuide(Bool), skipSetup, remove, updateService, updateApp
+    case getStarted, welcome(Set<WorkProvider>), finishGuide(Bool), skipSetup, remove, updateService, updateApp
 }
 
 // The system owns this preference. Re-read it before applying a click because
@@ -375,6 +375,59 @@ struct SettingsState: Equatable {
     var canStart: Bool {
         canConfigure && !power.acPaused && power.manualSeconds == 0 &&
             ["active", "arming", "idle", "expired"].contains(power.service)
+    }
+
+    // The switch controls a timer, never the independent lid or AC policies.
+    var timerSet: Bool { power.manualSeconds != 0 }
+    var hasInactiveTimer: Bool { timerSet && header.style != .timer }
+    var timerSwitchMode: ManualMode { timerSet ? .stop : .timed(60) }
+    var timerSwitchTitle: String {
+        if power.active > 0 || power.seconds > 0 || (keepOnAC && power.externalPowerConnected == true)
+            || hasInactiveTimer || (powerOn && !timerSet) {
+            return L("Manual timer")
+        }
+        return timerSet ? L("Keeping Mac awake") : L("Prevent sleep")
+    }
+    var timerClock: String? {
+        let total = power.manualSeconds
+        guard total > 0 else { return nil }
+        return String(format: "%02d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
+    }
+
+    // Check live state again when handling a click. A timer may have expired
+    // while the menu was open or while a different command was running.
+    func allowsManual(_ mode: ManualMode, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
+        switch mode {
+        case .stop: return canConfigure && timerSet
+        case .extend: return canConfigure && power.serviceReady && power.expiring(at: now) != nil
+        case .add30, .add60:
+            return canConfigure && power.serviceReady && !power.acPaused &&
+                (1..<86400).contains(power.manualSeconds)
+        case .timed(let minutes): return canStart && (1...1440).contains(minutes)
+        case .unlimited: return canStart
+        }
+    }
+
+    var automaticDetail: String? {
+        guard [.ready, .timer, .active, .grace].contains(header.style) else { return nil }
+        if power.lidClosed == true {
+            guard powerOn else { return nil }
+            if keepOnAC && power.externalPowerConnected == true { return L("Your Mac stays awake while plugged in.") }
+            if power.active > 0 { return L("Detected tasks are keeping your Mac awake.") }
+            if power.seconds > 0 { return L("After task · {0} min left", "\((power.seconds + 59) / 60)") }
+        } else if power.lidClosed == false && lidSensorReady {
+            if power.active > 0 { return L("Sleep is prevented automatically when you close the lid during a task.") }
+            if keepOnAC && power.externalPowerConnected == true { return L("Stays awake with the lid closed while plugged in.") }
+        }
+        return nil
+    }
+
+    var detectionDetail: String {
+        if power.active > 0, let tools = toolNames { return L("{0} · {1} active", tools, "\(power.active)") }
+        if let warning = uncertainTasks { return warning.title }
+        if guideTools.isEmpty { return L("Connect Codex, Claude Code and more") }
+        let connected = guideTools.map(\.name).joined(separator: " · ")
+        return connected + " · " + L("Waiting for tasks")
     }
     var powerButton: String? {
         if busy || installing { return nil }

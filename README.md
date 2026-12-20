@@ -29,7 +29,7 @@ With the lid open, automatic detection follows your Mac’s sleep settings. Clos
 
 ## Installation and permissions
 
-The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
+**Release 3.2** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
 1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
 2. If macOS asks for administrator approval, confirm in the installer. The app includes a background power service shared by all accounts on this Mac. It temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
@@ -61,18 +61,21 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
 
    The script runs tests, downloads versioned build inputs, checks their SHA-256 digests and builds a locally signed app with its own Python runtime. The build prints the app path. It does not install a system service.
 2. Move **KEEP MOVING AND CODE ON.app** to Applications before opening it. Keep this location stable because tools register absolute paths to the app. To move it later, disconnect the tools first.
-3. Keep the lid open and select **Install Power Service**. Approve the macOS installer with an administrator account. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
-4. Select the tools to connect and review the commands. Codex is off by default for new users. To use timers alone, deselect all tools and choose Use timers.
-5. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
+3. Click **Get Started** to open the menu. If the service is missing, keep the lid open, choose **Install or Update Power Service…** and approve the macOS installer. The menu opens when the service is ready. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
+4. Turn on the switch for one hour or select 15 min, 30 min, 1 hr or 2 hr to start immediately. Choose **Custom…** to enter 1–1,440 minutes or **Unlimited** to run until stopped.
+5. Click **+30 min** or **+1 hr** to extend a timer up to 24 hours remaining. Switching it off stops only the manual timer. Automatic detection stays enabled if configured.
+6. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
+
+**Automatic task detection** and **iPhone hotspot** are optional menu items. Local builds leave login settings unchanged. Open **Settings → Version → Show Guide Again** for the four-step guide.
 
 ## Verify task detection
 
-Open the last setup screen or go to Settings → Keep Awake → Tool setup and verification. Click a tool with an arrow to expand just its instructions. Click a screenshot to enlarge it.
+Open Settings → Keep Awake → Tool setup and verification. Release 3.2 also shows connected tools on the last setup screen. Click a tool with an arrow to expand just its instructions. Click a screenshot to enlarge it.
 
 - Codex — On first connection, open Codex Settings → Hooks → User configuration and review this app’s commands. Choose “Trust all” only if KEEP MOVING AND CODE ON suggests it and the list contains only this app’s six hooks. Otherwise, expand each entry. Trust only the exact command that runs `codex_awake.py` inside `KEEP MOVING AND CODE ON.app`. “Hook 1” is just the first entry for an event.
 - Claude Code and Antigravity IDE — Connecting each tool registers its hooks automatically. Only Codex requires the approval steps above.
 
-With Codex connected, approval status refreshes when you open Keep Awake settings or the last setup screen and whenever `hooks.json` or `config.toml` changes while either screen is open. This check does not read session history. Approval alone cannot confirm that the app received task signals.
+With Codex connected, approval status refreshes when you open Keep Awake settings or the last page of Show Guide Again and whenever `hooks.json` or `config.toml` changes while either screen is open. This check does not read session history. Approval alone cannot confirm that the app received task signals.
 
 Expand the approval count to see each of the six hooks. “Approval complete” means Codex trusts the commands. To verify detection, run a short task in each connected tool. For Claude Code and Antigravity, expand the row marked “Registered automatically” and try sending “Hello”. Look for “Start and end verified” next to the tool name after the reply finishes.
 

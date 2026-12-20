@@ -533,6 +533,12 @@ def control(command):
                 until = state.get('manualUntil', 0)
                 if until != -1:
                     state['manualUntil'] = max(until, now + 3600)
+            elif value in ('add-30', 'add-60'):
+                # Use the locked deadline, never rounded minutes from the menu.
+                until = state.get('manualUntil', 0)
+                limit = now + 1440 * 60
+                if not state.get('paused') and now < until < limit:
+                    state['manualUntil'] = min(until + int(value[4:]) * 60, limit)
             elif value == 'stop':
                 state['manualUntil'] = 0
             elif value.isascii() and value.isdecimal() and 1 <= int(value) <= 1440:
