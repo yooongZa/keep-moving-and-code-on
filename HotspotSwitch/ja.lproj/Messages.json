@@ -437,8 +437,6 @@
   "Stay awake for as long as you need": "必要な時間だけスリープを防ぐ",
   "Click the laptop icon in the menu bar, then choose “{0}” and set a duration.": "メニューバーのノートパソコンのアイコンをクリックし、「{0}」で時間を設定します。",
   "To finish early, choose “{0}” from the menu.": "途中で終了するには、メニューから「{0}」を選びます。",
-  "Detect tasks automatically?": "タスクを自動で検出しますか？",
-  "Your Mac stays awake with the lid closed while a selected tool is working.": "選択したツールでタスクを実行している間は、Macを閉じてもスリープしません。",
   "Power service ready": "電源管理サービスの準備完了",
   "Deselect all tools to use timers only.": "タイマーのみを使う場合は、すべての選択を解除します。",
   "You’re viewing your current settings.": "現在の設定を表示しています。",
@@ -451,7 +449,6 @@
   "Done": "完了",
   "Show Guide Again": "ガイドをもう一度表示",
   "Get Started": "はじめる",
-  "Choose a duration from the menu bar to keep downloads, video renders and AI tasks running.": "メニューバーで時間を選ぶと、ダウンロードや動画のレンダリング、AI の作業を続けられます。",
   "Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it.": "蓋を閉じても Mac をスリープさせないために電源サービスをインストールします。macOS から管理者認証を求められることがあります。",
   "Click the laptop icon in the menu bar.": "メニューバーのノートパソコンのアイコンをクリックします。",
   "Turn on the switch for one hour.": "スイッチをオンにすると、1 時間スリープを防ぎます。",
@@ -468,5 +465,11 @@
   "Unlimited": "無制限",
   "Pause all protection…": "すべてのスリープ防止を一時停止…",
   "Sleep is prevented automatically when you close the lid during a task.": "タスクの実行中に蓋を閉じると、自動でスリープを防ぎます。",
-  "Extend to 24 hr": "24時間まで延長"
+  "Extend to 24 hr": "24時間まで延長",
+  "Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour.": "メニューバーでスリープを防ぐ時間を指定できます。スイッチをオンにするだけで、1時間スリープを防ぎます。",
+  "Optional coding agent setup": "コーディングエージェントとの連携（任意）",
+  "In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.": "メニューバーの「{0}」で、Codex、Claude Code、Antigravity など、お使いのツールを連携します。",
+  "With the lid closed, your Mac stays awake during tasks without a timer.": "タイマーを設定しなくても、タスクの実行中はふたを閉じても Mac がスリープしません。",
+  "Your Mac can automatically go to sleep {0} after the last task ends.": "最後のタスクが終了してから{0}後に、Mac は自動でスリープできるようになります。",
+  "Your Mac can automatically go to sleep as soon as the last task ends.": "最後のタスクが終了すると、Mac はすぐに自動でスリープできるようになります。"
 }

@@ -437,8 +437,6 @@
   "Stay awake for as long as you need": "依需要設定保持喚醒的時間",
   "Click the laptop icon in the menu bar, then choose “{0}” and set a duration.": "按一下選單列中的筆記型電腦圖像，在「{0}」中設定時間。",
   "To finish early, choose “{0}” from the menu.": "若要提早結束，請在選單中選擇「{0}」。",
-  "Detect tasks automatically?": "要自動偵測任務嗎？",
-  "Your Mac stays awake with the lid closed while a selected tool is working.": "所選工具執行任務時，即使闔上螢幕，Mac 也不會進入睡眠。",
   "Power service ready": "電源服務已就緒",
   "Deselect all tools to use timers only.": "若只想使用計時器，請取消選取所有工具。",
   "You’re viewing your current settings.": "正在檢視目前的設定。",
@@ -451,7 +449,6 @@
   "Done": "完成",
   "Show Guide Again": "再次查看指南",
   "Get Started": "開始使用",
-  "Choose a duration from the menu bar to keep downloads, video renders and AI tasks running.": "在選單列選擇時間，讓下載、影片算繪和 AI 工作繼續執行。",
   "Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it.": "需要安裝電源服務，才能在闔上螢幕後防止 Mac 進入睡眠。安裝時 macOS 可能會要求管理員授權。",
   "Click the laptop icon in the menu bar.": "按一下選單列中的筆記型電腦圖像。",
   "Turn on the switch for one hour.": "打開開關即可防止 Mac 睡眠一小時。",
@@ -468,5 +465,11 @@
   "Unlimited": "不限時間",
   "Pause all protection…": "暫停所有睡眠保護…",
   "Sleep is prevented automatically when you close the lid during a task.": "工作執行中闔上螢幕會自動防止睡眠。",
-  "Extend to 24 hr": "延長至 24 小時"
+  "Extend to 24 hr": "延長至 24 小時",
+  "Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour.": "在選單列手動設定防止睡眠的時間，也可以直接打開開關，讓 Mac 保持喚醒 1 小時。",
+  "Optional coding agent setup": "連接程式設計代理程式（選用）",
+  "In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.": "在選單列開啟「{0}」，連接你使用的工具，例如 Codex、Claude Code 或 Antigravity。",
+  "With the lid closed, your Mac stays awake during tasks without a timer.": "不必設定計時器，闔上螢幕後，Mac 在工作執行期間仍會保持喚醒。",
+  "Your Mac can automatically go to sleep {0} after the last task ends.": "最後一項工作結束 {0} 後，Mac 就可以自動進入睡眠。",
+  "Your Mac can automatically go to sleep as soon as the last task ends.": "最後一項工作結束後，Mac 就可以自動進入睡眠。"
 }

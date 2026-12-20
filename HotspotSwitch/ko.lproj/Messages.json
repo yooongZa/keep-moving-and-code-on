@@ -437,8 +437,6 @@
   "Stay awake for as long as you need": "필요한 시간만큼 켜 두세요",
   "Click the laptop icon in the menu bar, then choose “{0}” and set a duration.": "메뉴 막대의 노트북 아이콘을 누르고 ‘{0}’에서 시간을 정하세요.",
   "To finish early, choose “{0}” from the menu.": "일찍 끝내려면 메뉴에서 ‘{0}’를 누르세요.",
-  "Detect tasks automatically?": "작업을 자동으로 감지할까요?",
-  "Your Mac stays awake with the lid closed while a selected tool is working.": "선택한 도구에서 작업하는 동안 덮개를 닫으면 Mac이 잠들지 않습니다.",
   "Power service ready": "전원 서비스 준비됨",
   "Deselect all tools to use timers only.": "타이머만 쓰려면 도구를 모두 해제하세요.",
   "You’re viewing your current settings.": "현재 설정을 보고 있습니다.",
@@ -451,7 +449,6 @@
   "Done": "완료",
   "Show Guide Again": "사용법 다시 보기",
   "Get Started": "시작하기",
-  "Choose a duration from the menu bar to keep downloads, video renders and AI tasks running.": "메뉴 막대에서 시간을 선택하면 다운로드와 영상 렌더링, AI 작업을 계속할 수 있습니다.",
   "Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it.": "덮개를 닫아도 Mac이 잠들지 않도록 전원 서비스를 설치합니다. 설치할 때 macOS가 관리자 인증을 요청할 수 있습니다.",
   "Click the laptop icon in the menu bar.": "메뉴 막대에서 노트북 아이콘을 누르세요.",
   "Turn on the switch for one hour.": "스위치를 켜면 1시간 동안 잠자기를 방지합니다.",
@@ -468,5 +465,11 @@
   "Unlimited": "무제한",
   "Pause all protection…": "전체 잠자기 방지 일시 정지…",
   "Sleep is prevented automatically when you close the lid during a task.": "작업 중에 덮개를 닫으면 자동으로 잠자기를 막습니다.",
-  "Extend to 24 hr": "24시간으로 연장"
+  "Extend to 24 hr": "24시간으로 연장",
+  "Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour.": "메뉴 막대에서 스위치를 켜면 1시간 동안 잠자기를 막습니다. 원하는 시간을 직접 정할 수도 있습니다.",
+  "Optional coding agent setup": "코딩 에이전트 연동 (선택 사항)",
+  "In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.": "메뉴의 ‘{0}’에서 Codex, Claude Code, Antigravity 중 사용하는 도구를 연결하세요.",
+  "With the lid closed, your Mac stays awake during tasks without a timer.": "타이머 없이도 덮개를 닫고 작업을 이어갈 수 있습니다.",
+  "Your Mac can automatically go to sleep {0} after the last task ends.": "마지막 작업이 끝나고 {0}이 지나면 맥북이 자동으로 잠들 수 있습니다.",
+  "Your Mac can automatically go to sleep as soon as the last task ends.": "마지막 작업이 끝나면 맥북이 바로 잠들 수 있습니다."
 }

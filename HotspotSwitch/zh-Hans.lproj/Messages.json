@@ -437,8 +437,6 @@
   "Stay awake for as long as you need": "按需设置保持唤醒的时长",
   "Click the laptop icon in the menu bar, then choose “{0}” and set a duration.": "点按菜单栏中的笔记本电脑图标，在“{0}”中设置时长。",
   "To finish early, choose “{0}” from the menu.": "如需提前结束，请在菜单中选择“{0}”。",
-  "Detect tasks automatically?": "要自动检测任务吗？",
-  "Your Mac stays awake with the lid closed while a selected tool is working.": "所选工具执行任务时，即使合上屏幕，Mac 也不会进入睡眠。",
   "Power service ready": "电源服务已就绪",
   "Deselect all tools to use timers only.": "如只想使用计时器，请取消选择所有工具。",
   "You’re viewing your current settings.": "正在查看当前设置。",
@@ -451,7 +449,6 @@
   "Done": "完成",
   "Show Guide Again": "再次查看指南",
   "Get Started": "开始使用",
-  "Choose a duration from the menu bar to keep downloads, video renders and AI tasks running.": "在菜单栏中选择时长，即可让下载、视频渲染和 AI 任务继续运行。",
   "Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it.": "需要安装电源服务，才能在合盖后防止 Mac 进入睡眠。安装时 macOS 可能要求管理员授权。",
   "Click the laptop icon in the menu bar.": "点按菜单栏中的笔记本电脑图标。",
   "Turn on the switch for one hour.": "打开开关即可防止 Mac 睡眠一小时。",
@@ -468,5 +465,11 @@
   "Unlimited": "不限时长",
   "Pause all protection…": "暂停所有睡眠保护…",
   "Sleep is prevented automatically when you close the lid during a task.": "执行任务时合上盖子会自动防止睡眠。",
-  "Extend to 24 hr": "延长至 24 小时"
+  "Extend to 24 hr": "延长至 24 小时",
+  "Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour.": "在菜单栏中手动设置防止睡眠的时长，也可以直接打开开关，让 Mac 保持唤醒 1 小时。",
+  "Optional coding agent setup": "连接编程智能体（可选）",
+  "In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.": "在菜单栏中打开“{0}”，连接你使用的工具，例如 Codex、Claude Code 或 Antigravity。",
+  "With the lid closed, your Mac stays awake during tasks without a timer.": "无需设置计时器，合上盖子后 Mac 也会在任务执行期间保持唤醒。",
+  "Your Mac can automatically go to sleep {0} after the last task ends.": "最后一个任务结束 {0} 后，Mac 就可以自动进入睡眠。",
+  "Your Mac can automatically go to sleep as soon as the last task ends.": "最后一个任务一结束，Mac 就可以自动进入睡眠。"
 }

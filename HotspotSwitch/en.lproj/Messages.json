@@ -437,8 +437,6 @@
   "Stay awake for as long as you need": "Stay awake for as long as you need",
   "Click the laptop icon in the menu bar, then choose “{0}” and set a duration.": "Click the laptop icon in the menu bar, then choose “{0}” and set a duration.",
   "To finish early, choose “{0}” from the menu.": "To finish early, choose “{0}” from the menu.",
-  "Detect tasks automatically?": "Detect tasks automatically?",
-  "Your Mac stays awake with the lid closed while a selected tool is working.": "Your Mac stays awake with the lid closed while a selected tool is working.",
   "Power service ready": "Power service ready",
   "Deselect all tools to use timers only.": "Deselect all tools to use timers only.",
   "You’re viewing your current settings.": "You’re viewing your current settings.",
@@ -451,7 +449,6 @@
   "Done": "Done",
   "Show Guide Again": "Show Guide Again",
   "Get Started": "Get Started",
-  "Choose a duration from the menu bar to keep downloads, video renders and AI tasks running.": "Choose a duration from the menu bar to keep downloads, video renders and AI tasks running.",
   "Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it.": "Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it.",
   "Click the laptop icon in the menu bar.": "Click the laptop icon in the menu bar.",
   "Turn on the switch for one hour.": "Turn on the switch for one hour.",
@@ -468,5 +465,11 @@
   "Unlimited": "Unlimited",
   "Pause all protection…": "Pause all protection…",
   "Sleep is prevented automatically when you close the lid during a task.": "Sleep is prevented automatically when you close the lid during a task.",
-  "Extend to 24 hr": "Extend to 24 hr"
+  "Extend to 24 hr": "Extend to 24 hr",
+  "Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour.": "Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour.",
+  "Optional coding agent setup": "Optional coding agent setup",
+  "In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.": "In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.",
+  "With the lid closed, your Mac stays awake during tasks without a timer.": "With the lid closed, your Mac stays awake during tasks without a timer.",
+  "Your Mac can automatically go to sleep {0} after the last task ends.": "Your Mac can automatically go to sleep {0} after the last task ends.",
+  "Your Mac can automatically go to sleep as soon as the last task ends.": "Your Mac can automatically go to sleep as soon as the last task ends."
 }

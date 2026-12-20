@@ -452,6 +452,14 @@ struct WelcomeView: View {
         }
     }
 
+    private var automaticSleep: String {
+        let minutes = model.state.power.graceMinutes
+        let sleep = minutes == 0
+            ? L("Your Mac can automatically go to sleep as soon as the last task ends.")
+            : L("Your Mac can automatically go to sleep {0} after the last task ends.", GracePeriod.title(minutes))
+        return L("With the lid closed, your Mac stays awake during tasks without a timer.") + " " + sleep
+    }
+
     private var firstRun: some View {
         let power = model.state.power
         let needsInstaller = power.service == "missing" || power.needsRepair
@@ -460,7 +468,17 @@ struct WelcomeView: View {
                 .font(.system(size: 40, weight: .medium)).foregroundStyle(.tint)
                 .accessibilityHidden(true)
             heading(L("Your MacBook keeps working with the lid closed."),
-                    L("Choose a duration from the menu bar to keep downloads, video renders and AI tasks running."))
+                    L("Set a timer in the menu bar to prevent sleep, or simply turn on the switch for one hour."))
+            VStack(alignment: .leading, spacing: 7) {
+                Label(L("Optional coding agent setup"), systemImage: "chevron.left.forwardslash.chevron.right")
+                    .font(.headline)
+                Text(L("In the menu bar, open “{0}” and connect the tools you use, such as Codex, Claude Code or Antigravity.",
+                       L("Automatic task detection")))
+                Text(automaticSleep)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
             if power.serviceReady {
                 Label(L("Power service ready"), systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
@@ -609,8 +627,7 @@ struct WelcomeView: View {
             heading(L("Keep working on the move"),
                     L("Back up existing hooks and switch to the built-in task detector. Custom commands are preserved."))
         } else {
-            heading(L("Detect tasks automatically?"),
-                    L("Your Mac stays awake with the lid closed while a selected tool is working."))
+            heading(L("Automatic task detection"), automaticSleep)
         }
         let power = model.state.power
         if power.serviceReady {

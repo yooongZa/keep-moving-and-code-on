@@ -735,6 +735,12 @@ enum SettingsTests {
         let tools: Set<WorkProvider> = [.codex, .claude, .antigravity]
         model.beginGuide(.firstRun)
         capture(WelcomeView(model: model, selected: []), "first-run")
+        for minutes in [0, 37] {
+            s.power.graceMinutes = minutes
+            model.refresh()
+            capture(WelcomeView(model: model, selected: []), "first-run-grace-\(minutes)")
+        }
+        s.power.graceMinutes = GracePeriod.defaultMinutes
         s.power.service = "missing"
         model.refresh()
         capture(WelcomeView(model: model, selected: []), "first-install")
