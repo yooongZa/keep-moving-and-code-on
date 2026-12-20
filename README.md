@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.2/KEEP-MOVING-AND-CODE-ON-3.2-27.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.3/KEEP-MOVING-AND-CODE-ON-3.3-28.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -19,28 +19,28 @@ The [current product specification](docs/APP_SPEC.md) defines the baseline for t
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
 - **Automatic hotspot switching** — Set up an iPhone Shortcuts automation to turn on Personal Hotspot when your iPhone loses Wi-Fi. With Auto-join on the move enabled, your Mac tries to connect to that hotspot when you unplug it or close the lid on battery power. By default, it only tries during a detected task or manual timer. [Set up your hotspot](#remember-one-iphone)
-- **Apple notarization** — The [3.2 build 27 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.2) (`.pkg`) is signed with Developer ID and notarized by Apple.
+- **Apple notarization** — The [3.3 build 28 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.3) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
-Version 3.2 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.2.md)
+Version 3.3 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.3.md)
 
-**Release 3.2** · With the lid open, automatic detection follows your Mac’s sleep settings. Close the lid during a task and the power service requests that your Mac stay awake. After the last task ends with the lid closed, the default wait is 20 minutes. Opening the lid cancels the wait. **Manual timers also apply with the lid open.** Keeping the Mac awake on external power without a task and creating a virtual display are separate options.
+Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awake with the lid open or closed. Display sleep and the screen saver still work. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
 
 <a id="permissions"></a>
 
 ## Installation and permissions
 
-**Release 3.2** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
+**Release 3.3** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
 1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
 2. If macOS asks for administrator approval, confirm in the installer. The app includes a background power service shared by all accounts on this Mac. It temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
-3. Open the app from Applications. To try a timer first, deselect all tools and choose “Use timers”. Set the duration in the menu bar. You can leave tool connections and hotspot setup for later.
+3. Open the app from Applications and click **Get Started**. Turn on **Prevent sleep** at the top of the menu or choose a duration. You can connect coding tools and an iPhone hotspot later.
 
 ### Optional features
 
 | Feature | What to allow and why |
 | --- | --- |
 | [Automatic task detection](#verify-task-detection) | The app adds commands called hooks to your selected tools so they can report task starts and finishes. Review and trust only this app’s commands in Codex. Claude Code and Antigravity register automatically. |
-| Start at login | Selected by default during setup. Clear it if you prefer to open the app yourself. |
+| Start at login | Enable this at the bottom of Settings to open the app when you sign in. First launch leaves your existing preference unchanged. |
 | [iPhone hotspot](#remember-one-iphone) | Location Services lets the app read Wi-Fi names to identify your hotspot. It doesn’t collect coordinates. macOS manages Wi-Fi passwords. |
 | QR code setup | Choose “Show QR Code” to share the guide and shortcut with your iPhone over the same Wi-Fi for up to five minutes. “Set Up Manually” skips Local Network access. |
 | Use the Mac Wi-Fi menu | This option is off by default. Accessibility access allows control of your Mac. The app uses it to select a network from the Wi-Fi menu. |
@@ -68,17 +68,17 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
 
 Connecting or disconnecting the charger leaves the end time unchanged. When the timer ends, your Mac can sleep even while plugged in if no tasks or post-task delay remain.
 
-The menu and **Settings → Prevent sleep** control the same timer. Start, extend or stop it in either place. Choose **Automatic task detection** or **iPhone hotspot** in the menu to open that tab. In release 3.2, these tabs are called **Keep Awake** and **Hotspot**.
+The menu and **Settings → Prevent sleep** control the same timer. Start, extend or stop it in either place. Choose **Automatic task detection** or **iPhone hotspot** in the menu to open that tab.
 
 To use **Automatic task detection**, connect a tool from the menu and verify detection. While the app is running, it prevents idle system sleep during detected tasks with the lid open. With the lid closed, the power service keeps your Mac awake. Work continues when the display turns off, the screen saver starts or the screen locks.
 
 When the last task ends with the lid open, automatic protection ends immediately. With the lid closed, it continues for the delay you set, 20 minutes by default. Choose **No delay** for zero minutes. Your Mac may stay awake if the switch is on or another condition still applies.
 
-Set up **iPhone hotspot** only if needed. Local builds leave login settings unchanged. Open **Settings → Version → Show Guide Again** for the four-step guide.
+Set up **iPhone hotspot** only if needed. Open **Settings → Version → Show Guide Again** for the four-step guide.
 
 ## Verify task detection
 
-Open Settings → Automatic task detection → Tool setup and verification. Release 3.2 also shows connected tools on the last setup screen. Click a tool with an arrow to expand just its instructions. Click a screenshot to enlarge it.
+Open Settings → Automatic task detection → Tool setup and verification. Click a tool with an arrow to expand just its instructions. Click a screenshot to enlarge it.
 
 - Codex — On first connection, open Codex Settings → Hooks → User configuration and review this app’s commands. Choose “Trust all” only if KEEP MOVING AND CODE ON suggests it and the list contains only this app’s six hooks. Otherwise, expand each entry. Trust only the exact command that runs `codex_awake.py` inside `KEEP MOVING AND CODE ON.app`. “Hook 1” is just the first entry for an event.
 - Claude Code and Antigravity IDE — Connecting each tool registers its hooks automatically. Only Codex requires the approval steps above.
