@@ -50,6 +50,7 @@ class WorkModes(unittest.TestCase):
         self.now = 100
         self.signals = []
         self.closed = True
+        self.ac = False
 
         def send(enabled):
             self.signals.append((self.now, enabled))
@@ -58,6 +59,7 @@ class WorkModes(unittest.TestCase):
         for p in (patch.object(guard, 'ROOT', self.root), patch.object(guard, 'SERVICE', self.root),
                   patch.object(guard, 'ensure_worker'), patch.object(guard, 'send', send),
                   patch.object(guard, 'lid_closed', side_effect=lambda: self.closed),
+                  patch.object(guard, 'external_power', side_effect=lambda: self.ac),
                   patch.object(guard, 'owner', return_value=os.getpid()),
                   patch.object(guard.time, 'time', side_effect=lambda: self.now)):
             p.start()
@@ -65,6 +67,80 @@ class WorkModes(unittest.TestCase):
 
     def state(self):
         return json.loads((self.root / 'state.json').read_text())
+
+    def test_unplug_choices_count_down_across_lid_changes_without_extending(self):
+        for minutes in (10, 20, 30):
+            self.closed = False
+            end = self.now + 60 * minutes
+            self.assertTrue(guard.control(f'unplug-{minutes}'))
+            self.assertEqual(self.state()['unplugUntil'], end)
+            self.assertTrue(self.signals[-1][1])
+            self.assertFalse(self.state().get('manualUntil'))
+            self.now += 9
+            self.closed = True
+            guard.control('sync-lid')
+            guard.control('unplug-30')
+            self.assertEqual(self.state()['unplugUntil'], end)
+            self.assertEqual(guard.update(self.state(), end - 1), 1)
+            self.now = end
+            guard.control('sync-lid')
+            self.assertFalse(self.signals[-1][1])
+            self.assertEqual(self.state()['unplugUntil'], 0)
+        for invalid in ('0', '15', '60', 'unlimited'):
+            with self.assertRaises(ValueError):
+                guard.control('unplug-' + invalid)
+
+    def test_unplug_rechecks_power_and_all_conflicting_requests(self):
+        for self.ac in (None, True):
+            guard.control('unplug-10')
+            self.assertFalse(self.state().get('unplugUntil'))
+        self.ac = False
+        for setup in ('pause', 'manual-15', 'manual-unlimited'):
+            guard.control(setup)
+            before = self.state()
+            guard.control('unplug-10')
+            self.assertEqual(before, self.state())
+            guard.control('resume' if setup == 'pause' else 'manual-stop')
+        for action in ('UserPromptSubmit', 'Stop'):
+            guard.hook(event(action, 'one'))
+            before = self.state()
+            guard.control('unplug-20')
+            self.assertEqual(before, self.state())
+
+    def test_unplug_yields_to_work_and_never_restores_after_task_finishes(self):
+        guard.control('unplug-20')
+        self.signals.clear()
+        guard.hook(event('UserPromptSubmit', 'one'))
+        self.assertEqual(self.state()['unplugUntil'], 0)
+        guard.control('unplug-stop')  # A concurrent reconnect only ends this timer.
+        self.assertEqual(len(self.state()['active']), 1)
+        self.assertFalse(any(not on for _, on in self.signals))
+        self.now += 30
+        guard.hook(event('Stop', 'one'))
+        self.assertEqual(self.state()['until'], self.now + guard.GRACE)
+        self.assertEqual(self.state()['unplugUntil'], 0)
+
+    def test_manual_timer_replaces_unplug_and_survives_replug(self):
+        guard.control('unplug-20')
+        self.now += 15
+        guard.control('manual-30')
+        self.ac = True
+        guard.control('unplug-stop')
+        self.assertEqual(self.state()['manualUntil'], self.now + 1800)
+        self.assertEqual(self.state()['unplugUntil'], 0)
+        self.assertTrue(all(on for _, on in self.signals))
+
+    def test_unplug_stops_on_cancel_pause_or_restored_ac_even_without_menu(self):
+        for method in ('unplug-stop', 'pause', 'sync-lid'):
+            self.ac = False
+            guard.control('unplug-10')
+            self.assertTrue(self.signals[-1][1])
+            self.ac = method == 'sync-lid'
+            guard.control(method)
+            self.assertEqual(self.state()['unplugUntil'], 0)
+            self.assertFalse(self.signals[-1][1])
+            guard.control('resume')
+            self.assertFalse(self.signals[-1][1])
 
     def test_extension_never_shortens_manual_or_changes_task_deadline(self):
         guard.hook(event('UserPromptSubmit', 'task'))

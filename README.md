@@ -15,10 +15,12 @@
 
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
 
-The [current product specification](docs/APP_SPEC.md) defines the baseline for this version, including task protection, hotspot switching and recovery.
+> The unplug timer and Wi-Fi disconnection behavior below are in the development build. The 3.3 download predates these changes.
+
+The [current product specification](docs/APP_SPEC.md) defines the baseline for the development build, including task protection, hotspot switching and recovery.
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
-- **Automatic hotspot switching** — Set up an iPhone Shortcuts automation to turn on Personal Hotspot when your iPhone loses Wi-Fi. With Auto-join on the move enabled, your Mac tries to connect to that hotspot when you unplug it or close the lid on battery power. By default, it only tries during a detected task or manual timer. [Set up your hotspot](#remember-one-iphone)
+- **Automatic hotspot switching** — An iPhone automation can turn on Personal Hotspot when your phone loses Wi-Fi. In the development build, your Mac tries to join when its own Wi-Fi connection drops. [Set up your hotspot](#remember-one-iphone)
 - **Apple notarization** — The [3.3 build 28 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.3) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
 Version 3.3 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.3.md)
@@ -41,7 +43,7 @@ Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awak
 | --- | --- |
 | [Automatic task detection](#verify-task-detection) | The app adds commands called hooks to your selected tools so they can report task starts and finishes. Review and trust only this app’s commands in Codex. Claude Code and Antigravity register automatically. |
 | Start at login | Enable this at the bottom of Settings to open the app when you sign in. First launch leaves your existing preference unchanged. |
-| [iPhone hotspot](#remember-one-iphone) | Location Services lets the app read Wi-Fi names to identify your hotspot. It doesn’t collect coordinates. macOS manages Wi-Fi passwords. |
+| [iPhone hotspot](#remember-one-iphone) | Location Services lets the app read Wi-Fi names to detect disconnections and identify your hotspot. It doesn’t collect coordinates. macOS manages Wi-Fi passwords. |
 | QR code setup | Choose “Show QR Code” to share the guide and shortcut with your iPhone over the same Wi-Fi for up to five minutes. “Set Up Manually” skips Local Network access. |
 | Use the Mac Wi-Fi menu | This option is off by default. Accessibility access allows control of your Mac. The app uses it to select a network from the Wi-Fi menu. |
 
@@ -63,12 +65,16 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
 2. Move **KEEP MOVING AND CODE ON.app** to Applications before opening it. Keep this location stable because tools register absolute paths to the app. To move it later, disconnect the tools first.
 3. The welcome screen introduces the **Prevent sleep** switch at the top of the menu and **Automatic task detection**. Click **Get Started** to open the menu. If the service is missing, keep the lid open, choose **Install or Update Power Service…** and approve the macOS installer. The menu opens when the service is ready. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
 4. Turn on the switch for one hour with the lid open or closed, or select 15 min, 30 min, 1 hr or 2 hr to start immediately. Choose **Custom…** to enter 1–1,440 minutes or **Unlimited** to run until stopped.
-5. Choosing a duration again starts that duration from now. To add time to the current deadline, choose **Extend** and select **+30 min** or **+1 hr**, up to 24 hours from now. Turning off the switch ends only your timer.
+5. Choosing a duration again starts that duration from now. To add time to the current deadline, choose **Extend** and select **+30 min** or **+1 hr**, up to 24 hours from now. Turning off the switch stops the current timer and leaves detected tasks protected.
 6. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
 
-Connecting or disconnecting the charger leaves the end time unchanged. When the timer ends, your Mac can sleep even while plugged in if no tasks or post-task delay remain.
+Connecting or disconnecting the charger leaves the manual timer’s end time unchanged. When the timer ends, your Mac can sleep even while plugged in if no tasks or post-task delay remain.
 
 The menu and **Settings → Prevent sleep** control the same timer. Start, extend or stop it in either place. Choose **Automatic task detection** or **iPhone hotspot** in the menu to open that tab.
+
+To leave time for a remote connection after unplugging, turn on **Stay awake after unplugging** in **Settings → Prevent sleep**. It’s off by default. Choose 10 (default), 20 or 30 minutes.
+
+The next time you unplug, the timer starts even without a coding tool, provided no task, manual timer or post-task delay is active and protection is not paused. Reconnecting power ends this timer. If a task starts or you set a manual timer, that protection takes over.
 
 To use **Automatic task detection**, connect a tool from the menu and verify detection. While the app is running, it prevents idle system sleep during detected tasks with the lid open. With the lid closed, the power service keeps your Mac awake. Work continues when the display turns off, the screen saver starts or the screen locks.
 
@@ -101,11 +107,13 @@ During the last ten minutes of task detection, select **1 hr** in the menu to ke
 
 1. Open **Settings → iPhone hotspot** and allow Location access so the app can read the current Wi-Fi name.
 2. Join your iPhone’s Personal Hotspot from the Mac Wi-Fi menu. Check that the name in the app matches your iPhone, then choose **Use this hotspot**.
-3. Return to your regular Wi-Fi and enable **Auto-join on the move** if desired. The app remembers the network name and security type for this Mac account. macOS handles the password.
+3. Return to your regular Wi-Fi and enable **Auto-join when Wi-Fi disconnects** if desired. The app remembers the network name and security type for this Mac account. macOS handles the password.
 
-By default, auto-join runs only during a detected task or manual timer. When active, the app tries to connect as soon as it detects the lid closing on battery power. If you unplug with the lid open, it waits about 0.7 seconds before trying. Connection time depends on your iPhone and wireless conditions. Switching networks can briefly interrupt sessions. The hotspot uses cellular data.
+Leave Wi-Fi on. Once your Mac loses its regular Wi-Fi connection, the app gives macOS a moment to reconnect before trying the registered hotspot.
 
-If you plug the charger back in while using the registered hotspot, the app looks for nearby Wi-Fi networks saved on your Mac. If it finds one, the app briefly disconnects from the hotspot so macOS can auto-join. The app checks internet access once connected. If no saved network is available or the connection fails, the app stays on the hotspot or tries to reconnect to it. It leaves any network you select manually in place.
+New registrations allow auto-join even with no task running. Upgrades keep your previous setting. To connect remotely with an app such as Sill before starting a task, leave **Advanced → Only during tasks or timers** off. When it’s on, only detected tasks and manual timers qualify. The unplug timer alone won’t trigger a connection.
+
+Plugging in, unplugging or closing the lid won’t switch networks. If macOS or you select another network, the app leaves it in place. Switching can briefly interrupt connections. The hotspot uses cellular data.
 
 ### Turn on Personal Hotspot when your iPhone disconnects from Wi-Fi (optional)
 

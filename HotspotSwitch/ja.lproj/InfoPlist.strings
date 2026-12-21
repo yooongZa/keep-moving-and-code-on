@@ -1,3 +1,3 @@
 "NSLocalNetworkUsageDescription" = "QRコードの表示中に、同じWi-Fiに接続されたiPhoneでインターネット共有用のショートカットと設定ガイドをダウンロードできます。";
-"NSLocationUsageDescription" = "インターネット共有の接続先を確認し、保存済みのネットワークを周辺で探すために、Wi-Fi名を取得します。位置情報の座標は収集しません。";
-"NSLocationWhenInUseUsageDescription" = "インターネット共有の接続先を確認し、保存済みのネットワークを周辺で探すために、Wi-Fi名を取得します。位置情報の座標は収集しません。";
+"NSLocationUsageDescription" = "Wi-Fiの切断を検出し、登録したインターネット共有の接続先を識別するためにWi-Fi名を読み取ります。位置情報の座標は収集しません。";
+"NSLocationWhenInUseUsageDescription" = "Wi-Fiの切断を検出し、登録したインターネット共有の接続先を識別するためにWi-Fi名を読み取ります。位置情報の座標は収集しません。";

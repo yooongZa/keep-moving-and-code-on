@@ -40,7 +40,7 @@ class Transition(unittest.TestCase):
         # Redirect both paths in the child process before dispatching the command.
         child = switch.NEW.read_text().replace("if __name__ == '__main__':",
             "ROOT=Path(%r)\nSERVICE=Path(%r)\nlid_closed=lambda: False\n"
-            "ensure_worker=lambda: None\nif __name__ == '__main__':" %
+            "external_power=lambda: False\nensure_worker=lambda: None\nif __name__ == '__main__':" %
             (str(self.root), str(self.service)))
         self.new.write_text(child)
         self.state = self.root/'state.json'
@@ -401,12 +401,38 @@ class Transition(unittest.TestCase):
         self.assertEqual(path.read_text(), '{"user":true}')
         self.assertEqual(json.loads(self.state.read_text()), self.initial)
 
+    def test_resume_unplug_timer_preserves_deadline_unless_power_returned(self):
+        deadline = time.time() + 420
+        with patch.object(guard, 'ensure_worker'), patch.object(switch, 'start_checked', return_value=1357) as start:
+            for ac in (False, True):
+                start.reset_mock()
+                self.state.write_text(json.dumps({'unplugUntil': deadline}))
+                with patch.object(guard, 'external_power', return_value=ac):
+                    switch.run('reconcile')
+                updated = json.loads(self.state.read_text())
+                self.assertEqual(updated['unplugUntil'], 0 if ac else deadline)
+                self.assertEqual(updated['last_signal'], 'off' if ac else 'on')
+                self.assertEqual(start.call_count, 0 if ac else 1)
+
+    def test_unplug_bridge_only_starts_with_trusted_service_and_can_stop_independently(self):
+        self.state.write_text('{}')
+        with patch.object(switch, 'check_service', side_effect=RuntimeError('missing')):
+            with self.assertRaisesRegex(RuntimeError, 'missing'):
+                switch.run('unplug-10')
+        with patch.object(switch, 'check_service') as check:
+            switch.run('unplug-20')
+            remaining = json.loads(self.state.read_text())['unplugUntil'] - time.time()
+            self.assertTrue(1190 < remaining <= 1200)
+            switch.run('unplug-stop')
+            self.assertEqual(json.loads(self.state.read_text())['unplugUntil'], 0)
+            check.assert_called_once()
+
     def test_cleanup_rechecks_activity_under_lock_before_any_hook_edit(self):
         switch.run('connect-codex')
         path = self.home / providers.PATHS['codex']
         before = path.read_bytes()
         for busy in [self.initial, dict(manualUntil=-1), dict(manualUntil=time.time()+8),
-                     dict(until=time.time()+9)]:
+                     dict(until=time.time()+9), dict(unplugUntil=time.time()+600)]:
             self.state.write_text(json.dumps(busy))
             with patch.object(providers, 'configure') as configure, self.assertRaisesRegex(RuntimeError, 'Finish'):
                 switch.run('cleanup')

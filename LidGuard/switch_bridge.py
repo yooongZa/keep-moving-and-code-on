@@ -298,7 +298,7 @@ def reconcile(state):
 
 def resume_tracking():
     with bridge.locked(read_only=True) as state:
-        if not (state.get('active') or state.get('worker') or state.get('manualUntil')
+        if not (state.get('active') or state.get('worker') or state.get('manualUntil') or state.get('unplugUntil')
                 or state.get('until')):
             return
         delay, closed = reconcile(state)
@@ -319,7 +319,8 @@ def change_tools(action):
         if cleanup:
             # A task may have started since the menu's confirmation dialog.
             now = time.time()
-            require(state.get('until', 0) <= now, 'Finish tasks and timers before removing')
+            require(state.get('until', 0) <= now and state.get('unplugUntil', 0) <= now,
+                    'Finish tasks and timers before removing')
             bridge.update(state, now)
             manual = state.get('manualUntil', 0)
             require(not state.get('active') and manual != -1 and manual <= now
@@ -440,9 +441,10 @@ def run(action):
         codex_history.recover()
     elif action == 'cleanup' or action.startswith(('connect-', 'disconnect-')):
         change_tools(action)
-    elif (action.startswith(('finish-', 'manual-', 'enable-', 'disable-', 'grace-'))
+    elif (action.startswith(('finish-', 'manual-', 'enable-', 'disable-', 'grace-', 'unplug-'))
           or action in ('pause', 'resume', 'restore-manual', 'sync-lid')):
-        if action == 'resume' or (action.startswith('manual-') and action != 'manual-stop'):
+        if action == 'resume' or (action.startswith(('manual-', 'unplug-'))
+                                  and action not in ('manual-stop', 'unplug-stop')):
             check_service()
         subprocess.run([PY, '-IB', str(NEW), action], check=True, timeout=8)
     elif action == 'rollback':

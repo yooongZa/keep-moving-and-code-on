@@ -46,7 +46,7 @@ struct WorkProtectionPlan {
     var owner: Bool
     var paused: Bool
 
-    private var safeToHold: Bool {
+    var safeToHold: Bool {
         owner && !paused && safe && (20...100).contains(capacity ?? -1)
     }
     func needsIdleProtection(_ work: PowerSnapshot) -> Bool {
@@ -116,6 +116,37 @@ struct LidTransition {
     }
 }
 
+// A real AC-to-battery edge is the only way to start this timer. It never
+// counts as a manual request or an active coding task.
+struct UnplugTimer {
+    static let enabledKey = "KeepAwakeAfterUnplug"
+    static let minutesKey = "UnplugMinutes"
+    static let presets = [10, 20, 30]
+    static let defaultMinutes = 10
+    private var previousAC: Bool?
+
+    static func minutes(in settings: UserDefaults) -> Int {
+        let value = settings.integer(forKey: minutesKey)
+        return presets.contains(value) ? value : defaultMinutes
+    }
+
+    mutating func observe(ac: Bool?, sample: WorkProtectionPlan, work: PowerSnapshot,
+                          pending: PowerResources.Command? = nil) -> PowerResources.Command? {
+        defer { previousAC = ac }
+        guard work.unplugEnabled, ac != true, !work.paused else {
+            return work.unplugSeconds > 0 || pending != nil ? .endUnplug : nil
+        }
+        // During a rapid replug/unplug the previous stop is ahead of us on
+        // the same serial queue but its deadline may still be on disk.
+        guard previousAC == true, ac == false, sample.safeToHold,
+              work.serviceReady, work.stateReadable,
+              work.active == 0, work.seconds == 0, work.manualSeconds == 0,
+              work.unplugSeconds == 0 || pending == .endUnplug,
+              Self.presets.contains(work.unplugMinutes) else { return nil }
+        return .unplug(work.unplugMinutes)
+    }
+}
+
 enum GracePeriod {
     static let defaultMinutes = 20
     static let range = 0...1440
@@ -147,6 +178,9 @@ struct PowerSnapshot: Equatable {
     let seconds: Int
     var workToken: String? = nil
     var manualSeconds = 0
+    var unplugEnabled = false
+    var unplugMinutes = UnplugTimer.defaultMinutes
+    var unplugSeconds = 0
     var idleSleepPrevented: Bool? = nil // No result until the menu app requests an idle hold.
     var graceMinutes = GracePeriod.defaultMinutes
     var disabledProviders: Set<WorkProvider> = []
@@ -179,7 +213,7 @@ struct PowerSnapshot: Equatable {
         for _ in 0..<24 {
             let sample = read()
             guard sample.serviceReady, sample.stateReadable, !sample.paused else { return }
-            if sample.manualSeconds != 0 {
+            if sample.manualSeconds != 0 || sample.unplugSeconds > 0 {
                 if sample.service == "active", sample.disabled == true { return }
             } else if sample.service == "active" {
                 // A closed lid may still be protected by a task or its grace period.
@@ -218,7 +252,9 @@ struct PowerSnapshot: Equatable {
             return WorkProvider(rawValue: job["provider"] as? String ?? "codex")
         })
     }
-    var working: Bool { hook != .changed && !paused && (active > 0 || seconds > 0 || manualSeconds != 0) }
+    var working: Bool {
+        hook != .changed && !paused && (active > 0 || seconds > 0 || manualSeconds != 0 || unplugSeconds > 0)
+    }
     static func remaining(_ until: TimeInterval, now: TimeInterval) -> Int {
         if until == -1 { return -1 }
         guard until.isFinite, until > now else { return 0 }
@@ -276,7 +312,7 @@ struct PowerSnapshot: Equatable {
         case "preexisting": return L("Another setting is keeping this Mac awake.")
         case "active" where disabled == true: return L("Keeping this Mac awake with the lid closed")
         case "battery-unknown": return L("Keep Awake stopped because battery status is unavailable.")
-        case "idle" where lidClosed == false && manualSeconds == 0:
+        case "idle" where lidClosed == false && manualSeconds == 0 && unplugSeconds == 0:
             return active > 0 ? L("Ready to go · Using macOS sleep settings") : L("Waiting for the next task")
         case "idle" where !working: return L("Waiting for the next task")
         case "idle", "arming": return L("Checking for active tasks")
@@ -323,6 +359,7 @@ struct PowerSnapshot: Equatable {
             guard let state = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String:Any],
                   state["active"] == nil || state["active"] is [String:Any],
                   state["manualUntil"] == nil || state["manualUntil"] is Double,
+                  state["unplugUntil"] == nil || state["unplugUntil"] is Double,
                   state["until"] == nil || state["until"] is Double else { return nil }
             return state
         } catch CocoaError.fileReadNoSuchFile {
@@ -370,6 +407,9 @@ struct PowerSnapshot: Equatable {
         if kind == .integrated {
             snapshot.graceMinutes = GracePeriod.stored(state["graceMinutes"])
             snapshot.manualSeconds = remaining(state["manualUntil"] as? Double ?? 0, now: now)
+            snapshot.unplugEnabled = UserDefaults.standard.bool(forKey: UnplugTimer.enabledKey)
+            snapshot.unplugMinutes = UnplugTimer.minutes(in: .standard)
+            snapshot.unplugSeconds = max(0, remaining(state["unplugUntil"] as? Double ?? 0, now: now))
             snapshot.disabledProviders = Set((state["disabledProviders"] as? [String] ?? [])
                 .compactMap(WorkProvider.init(rawValue:)))
         }
@@ -423,6 +463,7 @@ enum PowerResources {
     enum Command: Equatable {
         case setup, pause, resume, finish(String), syncLid, reconcile, recoverCodex, checkCodexApproval
         case manual(ManualMode), provider(WorkProvider, Bool), restoreManual
+        case unplug(Int), endUnplug
         case connect(WorkProvider), disconnect(WorkProvider), cleanup, grace(Int)
         var argument: String {
             switch self {
@@ -436,6 +477,8 @@ enum PowerResources {
             case .manual(.add30): return "manual-add-30"
             case .manual(.add60): return "manual-add-60"
             case .syncLid: return "sync-lid"
+            case .unplug(let minutes): return "unplug-\(minutes)"
+            case .endUnplug: return "unplug-stop"
             case .pause: return "pause"
             case .resume: return "resume"
             case .finish(let token): return "finish-" + token

@@ -647,16 +647,16 @@ struct WelcomeView: View {
         .accessibilityHidden(true)
 
         journeyRow("powerplug", .blue, L("When you unplug the charger"),
+                   L("In Prevent sleep, you can keep your Mac awake for 10, 20 or 30 minutes after unplugging."))
+        journeyRow("wifi.slash", .blue, L("When your Mac loses Wi-Fi"),
                    L("Your MacBook tries to connect to your registered iPhone hotspot."))
         journeyRow("iphone", .green, L("When your iPhone loses Wi-Fi"),
                    L("Your shortcut turns on Personal Hotspot. Your MacBook then uses your iPhone’s cellular data."))
-        journeyRow("wifi", .blue, L("When you plug back in"),
-                   L("Your MacBook tries to join a saved Wi-Fi network nearby. If it can’t get online, it stays on or returns to your hotspot."))
         DisclosureGroup(L("When it runs and what to set up"), isExpanded: $conditions) {
             VStack(alignment: .leading, spacing: 9) {
                 Text(L("Keep Awake works during detected tasks and manual timers."))
-                Text(L("Register your hotspot and turn on Auto-join on the move. On your iPhone, enable the automation that turns on Personal Hotspot when Wi-Fi disconnects."))
-                Text(L("By default, your Mac tries to join the hotspot only during a task or timer. Closing the lid on battery can also trigger the switch. You may briefly lose internet access."))
+                Text(L("Register your hotspot and enable “{0}” on your Mac. Turn on the Wi-Fi automation on your iPhone.", L("Auto-join when Wi-Fi disconnects")))
+                Text(L("In Advanced, you can limit auto-join to detected tasks and manual timers. Internet access may pause briefly."))
             }.font(.callout).foregroundStyle(.secondary).padding(.top, 6)
         }
     }

@@ -1,4 +1,4 @@
-"""Combine coding tool events and the manual timer into one lid guard lease."""
+"""Combine task events, the manual timer and the unplug timer into one lease."""
 import fcntl
 import hashlib
 import json
@@ -20,7 +20,7 @@ GRACE = 20 * 60
 REFRESH = 60
 EVENTS = ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd')
 PROGRESS = ('PreToolUse', 'PostToolUse')
-WORKER_VERSION = 19
+WORKER_VERSION = 20
 # Each tool's first event starts or refreshes its current turn.
 PROVIDER_EVENTS = {
     'codex': EVENTS + PROGRESS,
@@ -49,15 +49,23 @@ def start_grace(state, now):
     state['until'] = now + duration if duration else 0
 
 
-def lid_closed():
-    """Consult the installed helper in read-only mode. Unknown is not closed."""
+def helper_flag(name):
+    """Consult the installed helper in read-only mode. Unknown is never an edge."""
     try:
         report = subprocess.check_output([HELPER, '--check'], text=True, timeout=0.5,
                                          stderr=subprocess.DEVNULL)
         fields = dict(field.split('=', 1) for field in report.split())
-        return {'0': False, '1': True}.get(fields.get('lid'))
+        return {'0': False, '1': True}.get(fields.get(name))
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def lid_closed():
+    return helper_flag('lid')
+
+
+def external_power():
+    return helper_flag('externalPower')
 
 
 def service_status():
@@ -315,9 +323,15 @@ def update(state, now, event=None, pid=None, provider='codex', *, closed=_READ_L
     manual = state.get('manualUntil', 0)
     if 0 < manual <= now:
         state['manualUntil'] = manual = 0
+    unplug = state.get('unplugUntil', 0)
+    # The menu observes power changes immediately. Recheck on worker ticks
+    # too, in case the menu quit or missed a notification during sleep.
+    if unplug and (unplug <= now or state.get('paused') or active or manual
+                   or state.get('until', 0) > now or external_power() is True):
+        state['unplugUntil'] = unplug = 0
     # A timed manual request can expire while an open-lid job remains active.
     # Wake at the first deadline even when another item keeps the worker alive.
-    timers = [t - now for t in (state.get('until', 0), manual) if t > now]
+    timers = [t - now for t in (state.get('until', 0), manual, unplug) if t > now]
     timers.extend(job['expires'] - now for job in active.values())
     if not timers and not active and manual != -1:
         return 0
@@ -391,7 +405,7 @@ def ensure_worker():
 def wants_lease(state, delay, closed):
     manual = state.get('manualUntil', 0)  # update() has just cleared expired timers.
     return bool(delay) and not state.get('paused') and (
-        closed is True or manual == -1 or manual > 0)
+        closed is True or manual == -1 or manual > 0 or state.get('unplugUntil', 0) > 0)
 
 
 def signal_lease(state, delay, closed=_READ_LID):
@@ -526,6 +540,22 @@ def control(command):
                 # No automatic lease to change, including a concurrent Stop
                 # that already released it. Keep any manual lease untouched.
                 return True
+        elif action == 'unplug':
+            if value == 'stop':
+                if not state.get('unplugUntil'):
+                    return True  # A task or manual timer already took over.
+                state['unplugUntil'] = 0
+            elif value in ('10', '20', '30'):
+                # Never extend on a repeated edge, or displace work that
+                # arrived while the menu was launching this command.
+                manual = state.get('manualUntil', 0)
+                if (state.get('paused') or state.get('active') or state.get('until', 0) > now
+                        or manual == -1 or manual > now or state.get('unplugUntil', 0) > now
+                        or external_power() is not False):
+                    return True
+                state['unplugUntil'] = now + int(value) * 60
+            else:
+                raise ValueError('Expected 10, 20, 30 minutes or stop')
         elif action == 'manual':
             if value == 'unlimited':
                 state['manualUntil'] = -1
@@ -558,7 +588,7 @@ def control(command):
         remaining = update(state, time.time(), closed=closed)
         schedule(state, remaining)
         ok = signal_lease(state, remaining, closed)
-        if not ok and (command == 'resume' or (action == 'manual' and value != 'stop')):
+        if not ok and (command == 'resume' or (action in ('manual', 'unplug') and value != 'stop')):
             raise RuntimeError('Service unavailable')
         return ok
 
@@ -616,6 +646,7 @@ if __name__ == '__main__':
                           active_count=len(s.get('active', {})),
                           remaining_seconds=max(0, round(s.get('until', 0)-time.time())),
                           manualUntil=s.get('manualUntil', 0),
+                          unplugUntil=s.get('unplugUntil', 0),
                           disabledProviders=s.get('disabledProviders', []),
                           worker_running=bool(s.get('worker') and live(s['worker'])),
                           last_signal=s.get('last_signal'), backend=s.get('backend'),

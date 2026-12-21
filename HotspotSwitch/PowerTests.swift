@@ -139,6 +139,70 @@ struct PowerTests {
         var sample = closed
         sample.lid = false
         sample.capacity = 20
+        let domain = "test.unplug." + UUID().uuidString
+        let preferences = UserDefaults(suiteName: domain)!
+        defer { preferences.removePersistentDomain(forName: domain) }
+        test(!preferences.bool(forKey: UnplugTimer.enabledKey))
+        test(UnplugTimer.minutes(in: preferences) == 10)
+        test(UnplugTimer.presets == [10, 20, 30])
+        preferences.set(15, forKey: UnplugTimer.minutesKey)
+        test(UnplugTimer.minutes(in: preferences) == 10)
+        var unplugWork = state()
+        var unplug = UnplugTimer()
+        test(unplug.observe(ac: true, sample: sample, work: unplugWork) == nil)
+        test(unplug.observe(ac: false, sample: sample, work: unplugWork) == nil) // off by default
+        unplugWork.unplugEnabled = true
+        test(unplug.observe(ac: false, sample: sample, work: unplugWork) == nil)
+        for minutes in UnplugTimer.presets {
+            preferences.set(minutes, forKey: UnplugTimer.minutesKey)
+            unplugWork.unplugMinutes = UnplugTimer.minutes(in: preferences)
+            unplug = UnplugTimer()
+            test(unplug.observe(ac: false, sample: sample, work: unplugWork) == nil) // launch on battery
+            test(unplug.observe(ac: true, sample: sample, work: unplugWork) == nil)
+            test(unplug.observe(ac: false, sample: sample, work: unplugWork) == .unplug(minutes))
+            test(PowerResources.Command.unplug(minutes).argument == "unplug-\(minutes)")
+            test(unplug.observe(ac: false, sample: closed, work: unplugWork) == nil)
+            test(unplug.observe(ac: true, sample: sample, work: unplugWork, pending: .unplug(minutes)) == .endUnplug)
+        }
+        test(unplug.observe(ac: nil, sample: sample, work: unplugWork) == nil)
+        test(unplug.observe(ac: false, sample: sample, work: unplugWork) == nil)
+        test(PowerResources.Command.endUnplug.argument == "unplug-stop")
+        var automatic = state(.integrated, "active", disabled: true, closed: true)
+        automatic.unplugEnabled = true
+        automatic.unplugSeconds = 600
+        test(automatic.working && automatic.protectedWork && automatic.manualSeconds == 0)
+        test(unplug.observe(ac: true, sample: closed, work: automatic) == .endUnplug)
+        test(unplug.observe(ac: false, sample: closed, work: automatic, pending: .endUnplug) == .unplug(10))
+        for var takenOver in [state(active: 1), state(seconds: 1200), manual] {
+            takenOver.unplugEnabled = true
+            _ = unplug.observe(ac: true, sample: closed, work: takenOver)
+            test(unplug.observe(ac: false, sample: closed, work: takenOver, pending: .endUnplug) == nil)
+        }
+        automatic.unplugEnabled = false
+        test(unplug.observe(ac: false, sample: closed, work: automatic) == .endUnplug)
+        var waiting = state()
+        waiting.unplugSeconds = 60
+        test(!waiting.canMaintain && pauses([waiting, automatic]) == 1)
+        for var blocked in [state(active: 1), state(seconds: 1), manual, waiting,
+                            state(.changed), state(.integrated, "missing"), state(paused: true)] {
+            blocked.unplugEnabled = true
+            _ = unplug.observe(ac: true, sample: sample, work: blocked)
+            test(unplug.observe(ac: false, sample: sample, work: blocked) == nil)
+        }
+        for capacity in [nil, 19, 101] as [Int?] {
+            var unsafe = sample
+            unsafe.capacity = capacity
+            _ = unplug.observe(ac: true, sample: unsafe, work: unplugWork)
+            test(unplug.observe(ac: false, sample: unsafe, work: unplugWork) == nil)
+        }
+        for invalid in ["owner", "thermal", "paused"] {
+            var unsafe = sample
+            unsafe.owner = invalid != "owner"
+            unsafe.safe = invalid != "thermal"
+            unsafe.paused = invalid == "paused"
+            _ = unplug.observe(ac: true, sample: unsafe, work: unplugWork)
+            test(unplug.observe(ac: false, sample: unsafe, work: unplugWork) == nil)
+        }
         test(!sample.preCloseWork(state(), closing: true))
         test(WorkProtectionPlan.approaching(previous: 86, angle: 36))
         test(WorkProtectionPlan.approaching(previous: 38, angle: 33))

@@ -301,7 +301,7 @@ private struct SleepControls: View {
             }
             if s.hasInactiveTimer {
                 HStack {
-                    Text(s.power.manualSummary ?? "").font(.callout).foregroundStyle(.secondary)
+                    Text(s.power.manualSummary ?? s.timer.subtitle).font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Button(L("Stop timer")) { model.perform(.manual(.stop)) }
                         .disabled(!s.allowsManual(.stop))
@@ -575,7 +575,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private(set) var window: NSWindow?
     private var timer: Timer?
     private var showingFirstRun = false
-    static let defaultSize = NSSize(width: 520, height: 528)
+    static let defaultSize = NSSize(width: 520, height: 564)
 
     init(_ model: SettingsModel) {
         self.model = model
@@ -781,7 +781,32 @@ struct SettingsContent: View {
         Divider()
         DetectionLink(state: model.sleepState) { model.select(.detection) }
             .background(surface, in: RoundedRectangle(cornerRadius: 12))
+        unplugOptions
         protectionOptions
+    }
+
+    private var unplugOptions: some View {
+        card {
+            setting(L("Stay awake after unplugging"), on: s.power.unplugEnabled, action: SettingsAction.unplugEnabled)
+                .accessibilityIdentifier("unplug-enabled")
+            HStack(spacing: 12) {
+                Text(s.unplugHint)
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Picker(L("Time after unplugging"), selection: Binding(
+                    get: { s.power.unplugMinutes },
+                    set: { model.perform(.unplugMinutes($0)) })) {
+                    ForEach(UnplugTimer.presets, id: \.self) { minutes in
+                        Text(PowerHeader.duration(minutes)).tag(minutes)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .disabled(!s.power.unplugEnabled)
+                .accessibilityIdentifier("unplug-minutes")
+            }
+            .padding(.horizontal, 14).padding(.bottom, 12)
+        }
+        .disabled(!s.canConfigure)
     }
 
     private var protectionOptions: some View {
@@ -952,15 +977,17 @@ struct SettingsContent: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }.padding(.horizontal, 14).frame(minHeight: 44)
                 Divider().padding(.leading, 14)
-                setting(L("Auto-join on the move"), on: s.automatic, action: SettingsAction.automatic)
+                setting(L("Auto-join when Wi-Fi disconnects"), on: s.automatic, action: SettingsAction.automatic)
                 if s.automatic {
                     Divider().padding(.leading, 14)
-                    Text(s.returnHint).foregroundStyle(.secondary).font(.callout)
+                    Text(s.hotspotHint).foregroundStyle(.secondary).font(.callout)
                         .fixedSize(horizontal: false, vertical: true).padding(14)
                 }
             }
             DisclosureGroup(L("Advanced"), isExpanded: $advanced) {
-                setting(L("Only during tasks or timers"), on: s.workOnly, action: SettingsAction.workOnly)
+                setting(L("Only during tasks or timers"),
+                        hint: L("Only detected tasks and manual timers count. Staying awake after unplugging doesn’t trigger a connection."),
+                        on: s.workOnly, action: SettingsAction.workOnly)
                 setting(L("Use the Mac Wi-Fi menu"),
                         hint: s.wifiMenu && !s.accessibility ? L("Requires Accessibility access.") : nil,
                         on: s.wifiMenu && s.accessibility, action: SettingsAction.wifiMenu)

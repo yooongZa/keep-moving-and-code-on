@@ -25,6 +25,7 @@ enum SettingsPage: Int, CaseIterable, Identifiable {
 enum SettingsAction: Equatable {
     case power, finish, automatic(Bool), workOnly(Bool), wifiMenu(Bool), remote(Bool)
     case manual(ManualMode), provider(WorkProvider, Bool), grace(Int)
+    case unplugEnabled(Bool), unplugMinutes(Int)
     case launchAtLogin(Bool), refreshHooks
     case location, check, login, log, editPhone(Bool), remember(WiFi), forget
     case getStarted, welcome(Set<WorkProvider>), finishGuide(Bool), skipSetup, remove, updateService, updateApp
@@ -61,6 +62,7 @@ enum LoginItem: String {
 // The welcome example and the live menu use the same controls and duration labels.
 struct SleepTimer {
     let seconds: Int
+    var afterUnplug = false
     var isOn: Bool { seconds != 0 }
     var switchMode: ManualMode { isOn ? .stop : .timed(60) }
     var title: String { L("Prevent sleep") }
@@ -73,7 +75,8 @@ struct SleepTimer {
         return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
     }
     var detail: String {
-        seconds < 0 ? L("Your Mac stays awake even with the lid closed until you turn this off.")
+        if afterUnplug { return L("Unplugging started this timer. Reconnecting power stops it.") }
+        return seconds < 0 ? L("Your Mac stays awake even with the lid closed until you turn this off.")
             : L("Your Mac stays awake for the time you choose, even with the lid closed.")
     }
 }
@@ -346,6 +349,9 @@ struct SettingsState: Equatable {
             return PowerHeader(.active, L("Keeping Mac awake"), L("Detected tasks are keeping your Mac awake."))
         }
         if power.service == "active" && power.disabled == true {
+            if timer.afterUnplug {
+                return PowerHeader(.timer, L("Stay awake after unplugging"), timer.subtitle)
+            }
             if power.manualSeconds != 0 {
                 let remaining = PowerHeader.duration((power.manualSeconds + 59) / 60)
                 return PowerHeader(.timer, L("Keeping Mac awake"), power.manualSeconds < 0
@@ -372,8 +378,8 @@ struct SettingsState: Equatable {
             guard power.lidClosed != nil, power.disabled != nil else {
                 return PowerHeader(.attention, L("Check power status"), L("Lid and sleep status are unavailable."))
             }
-            if power.manualSeconds != 0 {
-                return PowerHeader(.pending, L("Preparing Keep Awake"), L("Checking the manual timer."))
+            if timerSet {
+                return PowerHeader(.pending, L("Preparing Keep Awake"), L("Checking the timer."))
             }
             if power.lidClosed == true {
                 if power.active > 0 || power.seconds > 0 {
@@ -411,16 +417,26 @@ struct SettingsState: Equatable {
     }
     var canConfigure: Bool { power.hook == .integrated && !busy && !installing }
     var canStart: Bool {
-        canConfigure && !power.protectionPaused && power.manualSeconds == 0 &&
+        canConfigure && !power.protectionPaused && !timerSet &&
             ["active", "arming", "idle", "expired"].contains(power.service)
     }
 
     // A duration button replaces the deadline in one command. The switch
     // only starts or stops the timer, independently of detected tasks.
     var canChooseDuration: Bool { canStart || (canConfigure && header.style == .timer) }
-    var timerSet: Bool { power.manualSeconds != 0 }
+    var timerSet: Bool { timer.isOn }
     var hasInactiveTimer: Bool { timerSet && header.style != .timer }
-    var timer: SleepTimer { SleepTimer(seconds: power.manualSeconds) }
+    var timer: SleepTimer {
+        if power.manualSeconds == 0 && power.unplugSeconds > 0 {
+            return SleepTimer(seconds: power.unplugSeconds, afterUnplug: true)
+        }
+        return SleepTimer(seconds: power.manualSeconds)
+    }
+
+    var unplugHint: String {
+        timer.afterUnplug ? L("Changes apply the next time you unplug.")
+            : L("Starts only when no task, timer or post-task wait is active.")
+    }
 
     // Check live state again when handling a click. A timer may have expired
     // while the menu was open or while a different command was running.
@@ -492,9 +508,13 @@ struct SettingsState: Equatable {
     }
 
     private var networkNote: Note {
+        if currentLink == .off { return .disabled }
         guard case .connected = currentLink else { return note }
         // A manual change after registration can happen with no pending trip.
-        if !connectedToPhone && [.phoneOnline, .phone, .restored, .missing, .scanError].contains(note) { return .ready }
+        if [.disabled, .skipped, .manual, .lost, .unknown].contains(note) {
+            return connectedToPhone ? .phone : .ready
+        }
+        if !connectedToPhone && [.phoneOnline, .phone].contains(note) { return .ready }
         if connectedToPhone && [.ready, .home, .homeOnline, .wifiOnline].contains(note) { return .phone }
         return note
     }
@@ -504,12 +524,11 @@ struct SettingsState: Equatable {
         if !allowed { return L("Allow location access") }
         switch networkNote {
         case .switching, .retrying: return L("Connecting to hotspot")
-        case .phone, .phoneOnline, .missing, .scanError, .restored: return L("Using hotspot")
+        case .phone, .phoneOnline: return L("Using hotspot")
         case .home, .homeOnline, .wifiOnline: return L("Wi-Fi connected")
         case .testing: return L("Checking internet")
-        case .check: return L("Checking Wi-Fi")
         case .disabled: return L("Wi-Fi off")
-        case .manual, .lost, .unknown, .permission, .unverified, .power: return L("Check connection")
+        case .manual, .lost, .unknown, .permission, .unverified: return L("Check connection")
         case .paused: return L("Paused")
         default: return L("Ready to switch")
         }
@@ -522,8 +541,8 @@ struct SettingsState: Equatable {
         default: return networkNote.message
         }
     }
-    var returnHint: String {
-        L("When you plug in, macOS can join a saved Wi-Fi network nearby. If it can’t get online, the app returns to your hotspot.")
+    var hotspotHint: String {
+        L("If your Mac loses Wi-Fi, it tries to join your iPhone hotspot. If you or macOS join another network, your Mac stays on it.")
     }
     var menuNetwork: String {
         if hotspot == nil { return L("Set Up Hotspot…") }

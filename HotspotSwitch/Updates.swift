@@ -6,7 +6,7 @@ import Sparkle
 extension PowerSnapshot {
     var canMaintain: Bool {
         stateReadable && codexHistory != "checking" && lidClosed == false &&
-            active == 0 && manualSeconds == 0 && seconds == 0 &&
+            active == 0 && manualSeconds == 0 && unplugSeconds == 0 && seconds == 0 &&
             disabled == false && !["active", "arming"].contains(service)
     }
 }

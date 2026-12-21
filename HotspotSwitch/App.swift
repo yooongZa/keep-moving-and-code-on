@@ -28,11 +28,13 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             let location = CLLocationManager()
             print("Location authorization:", location.authorizationStatus.rawValue)
             print("Use Wi-Fi menu:", WiFiMenu.optedIn, "access:", AXIsProcessTrusted())
-            print("Work only:", UserDefaults.standard.object(forKey: Monitor.workKey) as? Bool ?? true)
+            let registered = HotspotProfile.decode(UserDefaults.standard.data(forKey: HotspotProfile.key)) != nil
+            print("Work only:", HotspotProfile.workOnly(in: .standard, registered: registered))
             let power = PowerSnapshot.read()
+            print("Keep awake after unplug:", power.unplugEnabled, "minutes:", power.unplugMinutes)
             let sample = ACPower.sample(power)
             let state = SettingsState(power: power)
-            print("Saved hotspot:", HotspotProfile.decode(UserDefaults.standard.data(forKey: HotspotProfile.key)) != nil)
+            print("Saved hotspot:", registered)
             print("Power service:", power.service)
             print("Built-in Python:", PowerResources.interpreter.path.hasPrefix(Bundle.main.bundlePath + "/"))
             print("Power:", power.status)
@@ -103,7 +105,6 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         popover.behavior = .transient
         popover.animates = false
         ac.start { [weak self] message in self?.monitor.log(message) }
-        monitor.powerChanged = { [weak self] in self?.ac.poll() }
         monitor.start()
         let initial = PowerSnapshot.read()
         resumeTracking()
@@ -275,8 +276,11 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         lastPowerNote = nil
         powerQueue.async { [weak self] in
             let ok = PowerResources.run(command)
-            if ok, case .manual = command {
-                PowerSnapshot.waitForTimerUpdate()
+            if ok {
+                switch command {
+                case .manual, .endUnplug: PowerSnapshot.waitForTimerUpdate()
+                default: break
+                }
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -314,6 +318,8 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 } else if case .provider(let tool, let enabled) = command {
                     self.checkProviders(recover: ok && enabled && tool == .codex)
                     if !ok { self.powerNote(L("Check your task detection settings.")) }
+                } else if command == .endUnplug {
+                    if !ok { self.powerNote(L("Check the power service")) }
                 } else if case .manual = command {
                     if !ok { self.powerNote(L("Check the manual Keep Awake timer.")) }
                 } else if ok {
@@ -354,6 +360,11 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         alert.addButton(withTitle: L("Cancel"))
         alert.addButton(withTitle: action)
         return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    @MainActor private func confirmTimerStop(_ power: PowerSnapshot) -> Bool {
+        power.lidClosed == false || confirm(L("Stop the Keep Awake timer?"),
+            L("Your remote session may disconnect if your Mac goes to sleep."), L("Stop Timer"))
     }
 
     @MainActor private func manageService(remove: Bool) {
@@ -612,6 +623,16 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             monitor.forgetHotspot()
             editPhone(false)
         case .finish: if !powerBusy && !PowerSnapshot.read().paused { finishWork() }
+        case .unplugEnabled(let enabled):
+            let state = currentSettings()
+            guard state.canConfigure, enabled || !state.timer.afterUnplug || confirmTimerStop(state.power) else { return }
+            UserDefaults.standard.set(enabled, forKey: UnplugTimer.enabledKey)
+            ac.poll()
+            model.refresh()
+        case .unplugMinutes(let minutes):
+            guard currentSettings().canConfigure, UnplugTimer.presets.contains(minutes) else { return }
+            UserDefaults.standard.set(minutes, forKey: UnplugTimer.minutesKey)
+            model.refresh()
         case .grace(let minutes):
             let state = currentSettings()
             guard state.canConfigure, GracePeriod.range.contains(minutes),
@@ -647,15 +668,8 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         case .manual(let mode):
             let state = currentSettings()
             guard state.allowsManual(mode) else { return }
-            if mode == .stop && state.power.lidClosed != false {
-                let alert = NSAlert()
-                alert.messageText = L("Stop the manual Keep Awake timer?")
-                alert.informativeText = L("Your remote session may disconnect if your Mac goes to sleep.")
-                alert.addButton(withTitle: L("Cancel"))
-                alert.addButton(withTitle: L("Stop Timer"))
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
-            }
-            runPower(.manual(mode))
+            guard mode != .stop || confirmTimerStop(state.power) else { return }
+            runPower(mode == .stop && state.timer.afterUnplug ? .endUnplug : .manual(mode))
         case .automatic(let value): if value == paused { togglePause() }
         case .workOnly(let value): if value != UserDefaults.standard.bool(forKey: Monitor.workKey) { toggleWorkOnly() }
         case .wifiMenu(let value): if value != (WiFiMenu.optedIn && AXIsProcessTrusted()) { toggleMenuAccess() }
@@ -671,7 +685,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     private func display(_ note: Note, popup: Bool = true) {
         status = note
         item.button?.toolTip = "KEEP MOVING AND CODE ON · " + note.message
-        if popup && ![.switching, .check, .phone, .home, .skipped, .retrying, .testing].contains(note) {
+        if popup && ![.switching, .phone, .home, .skipped, .retrying, .testing].contains(note) {
             showBanner(note.message)
         }
     }

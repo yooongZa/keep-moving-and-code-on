@@ -1,6 +1,21 @@
 import AppKit
 import IOKit
+import IOKit.ps
 import SystemConfiguration
+
+func externalPower() -> Bool? {
+    // The adapter may be connected even when charging is paused.
+    if let connected = PowerSnapshot.property("ExternalConnected", service: "AppleSmartBattery") {
+        return connected
+    }
+    guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+          let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? else { return nil }
+    switch type {
+    case "AC Power": return true
+    case "Battery Power": return false
+    default: return nil
+    }
+}
 
 // Keep active tasks running across lid changes. Charging alone never requests a hold.
 @MainActor
@@ -17,6 +32,10 @@ final class ACPower: NSObject {
     private var timer: Timer?
     private var closingUntil: TimeInterval = 0
     private var movement = LidTransition()
+    private var powerSource: CFRunLoopSource?
+    private var unplug = UnplugTimer()
+    private var queuedUnplug: PowerResources.Command?
+    private var unplugSequence: UInt = 0
     private let lidQueue = DispatchQueue(label: "local.yongza.HotspotSwitch.lid", qos: .userInitiated)
     private var retrySyncAt: TimeInterval?
     private var syncGeneration: UInt = 0
@@ -39,6 +58,13 @@ final class ACPower: NSObject {
     func start(log: @escaping (String) -> Void) {
         guard timer == nil else { return }
         self.log = log
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        powerSource = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            let observer = Unmanaged<ACPower>.fromOpaque(context).takeUnretainedValue()
+            DispatchQueue.main.async { [weak observer] in observer?.poll() }
+        }, context)?.takeRetainedValue()
+        if let powerSource { CFRunLoopAddSource(CFRunLoopGetMain(), powerSource, .commonModes) }
         startPolling(idleOnly: false)
     }
     // Standalone alongside a release that already manages AC, the sensor,
@@ -72,6 +98,9 @@ final class ACPower: NSObject {
         NotificationCenter.default.removeObserver(self)
         updateIdle(false)
         guard !idleOnly else { return }
+        if let powerSource { CFRunLoopSourceInvalidate(powerSource) }
+        powerSource = nil
+        unplug = UnplugTimer()
         sense(false)
         if movement.arming { lidQueue.sync { _ = PowerResources.run(.syncLid) } }
     }
@@ -132,6 +161,24 @@ final class ACPower: NSObject {
             }
         }
     }
+    private func checkUnplug(_ power: PowerSnapshot, _ sample: WorkProtectionPlan) {
+        let ac = power.unplugEnabled && !sleeping ? externalPower() : nil
+        guard let command = unplug.observe(ac: ac, sample: sample, work: power, pending: queuedUnplug),
+              command != queuedUnplug else { return }
+        // Serialize with lid changes. The worker rechecks power and the latest
+        // task/timer state under events.lock before requesting the lease.
+        queuedUnplug = command
+        unplugSequence &+= 1
+        let sequence = unplugSequence
+        lidQueue.async { [weak self] in
+            let ok = PowerResources.run(command)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.unplugSequence == sequence else { return }
+                self.queuedUnplug = nil
+                if !ok { self.log?("unplug=command-failed") }
+            }
+        }
+    }
     @objc func poll() {
         guard timer != nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -139,6 +186,7 @@ final class ACPower: NSObject {
         let sample = Self.sample(power)
         updateIdle(!sleeping && sample.needsIdleProtection(power))
         guard !idleOnly else { return }
+        checkUnplug(power, sample)
         let watch = sample.watchAngle(power) && !sleeping
         sense(watch)
         if !watch { closingUntil = 0 }

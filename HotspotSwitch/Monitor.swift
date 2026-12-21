@@ -1,5 +1,4 @@
 import Foundation
-import IOKit.ps
 
 enum Store {
     static let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -32,8 +31,7 @@ enum Store {
 }
 
 final class Monitor {
-    var powerChanged: (@MainActor () -> Void)?
-    static let workKey = "WorkOnly"
+    static let workKey = HotspotProfile.workKey
     private let worker = DispatchQueue(label: "HotspotSwitch.radio", qos: .userInitiated)
     private let controller: Controller
     private let lock = NSLock()
@@ -51,7 +49,6 @@ final class Monitor {
         return running ? observedLink : .unavailable
     }
     private var timer: DispatchSourceTimer?
-    private var source: CFRunLoopSource?
     private let probe = Connectivity()
     private var revision = 0
     private let show: (Note) -> Void
@@ -66,10 +63,9 @@ final class Monitor {
             let sanitized = controller.plan.trip
             worker.async { Store.save(sanitized) }
         }
-        UserDefaults.standard.register(defaults: [Monitor.workKey: true])
+        if target != nil { HotspotProfile.rememberWorkPreference(in: .standard, registered: true) }
         controller.record = { Store.save($0) }
         controller.report = { [weak self] note in self?.receive(note) }
-        controller.lid = { PowerSnapshot.property("AppleClamshellState") }
         controller.workOnly = { UserDefaults.standard.bool(forKey: Monitor.workKey) }
         controller.working = { PowerSnapshot.read().canStartHotspotTrip }
         controller.enabled = { [weak self] in self?.canSwitch == true }
@@ -90,7 +86,10 @@ final class Monitor {
                 registered = expected
                 return data
             }
-            if let data { UserDefaults.standard.set(data, forKey: HotspotProfile.key) }
+            if let data {
+                HotspotProfile.rememberWorkPreference(in: .standard, registered: false)
+                UserDefaults.standard.set(data, forKey: HotspotProfile.key)
+            }
             finishRegistration(request, replaced: data != nil)
             DispatchQueue.main.async { [self] in
                 completion(data != nil && lock.withLock { requested == request })
@@ -130,17 +129,13 @@ final class Monitor {
         guard enabled else { return }
         revision += 1
         publish(note)
-        if note == .home, let home = controller.pendingHome {
-            verify(home, revision, retry: true, home: true)
-        } else if [.phone, .restored].contains(note), let phone = controller.radio.link.network, phone == hotspot {
-            verify(phone, revision, retry: true, home: false)
+        if note == .home || note == .phone, let network = controller.plan.lastLink?.network {
+            verify(network, revision, retry: true, home: note == .home)
         }
     }
     func checkConnection() {
         worker.async { [self] in
             guard canSwitch else { return }
-            // The automatic return probe already checks this connection.
-            guard controller.pendingHome == nil else { publish(.testing); return }
             guard let network = controller.radio.link.network else { receive(.lost); return }
             receive(.testing)
             verify(network, revision, retry: true, home: false)
@@ -154,11 +149,9 @@ final class Monitor {
                 self.worker.async {
                     guard self.stillChecking(network, version) else { return }
                     if !ok && retry { self.verify(network, version, retry: false, home: home) }
-                    else if home {
-                        self.controller.finishReturn(network, online: ok)
-                        self.tick()
-                    } else if ok { self.publish(network == self.hotspot ? .phoneOnline : .wifiOnline) }
-                    else { self.publish(.unverified) }
+                    else if !ok { self.publish(.unverified) }
+                    else if home { self.publish(.homeOnline) }
+                    else { self.publish(network == self.hotspot ? .phoneOnline : .wifiOnline) }
                 }
             }
         }
@@ -166,11 +159,7 @@ final class Monitor {
     private func stillChecking(_ network: WiFi, _ version: Int) -> Bool {
         guard canSwitch, version == revision else { return false }
         guard controller.radio.link.network == network else {
-            if controller.pendingHome == network {
-                controller.finishReturn(network, online: false)
-            } else {
-                receive(.lost)
-            }
+            receive(.lost)
             return false
         }
         return true
@@ -183,19 +172,10 @@ final class Monitor {
             && MacWiFi.isConsoleUser
     }
     func start() {
-        let ctx = Unmanaged.passUnretained(self).toOpaque()
-        source = IOPSNotificationCreateRunLoopSource({ context in
-            guard let context else { return }
-            let monitor = Unmanaged<Monitor>.fromOpaque(context).takeUnretainedValue()
-            DispatchQueue.main.async { [weak monitor] in monitor?.powerChanged?() }
-            monitor.wake()
-        }, ctx)?.takeRetainedValue()
-        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
         let timer = DispatchSource.makeTimerSource(queue: worker)
         timer.setEventHandler { [weak self] in self?.tick() }
         self.timer = timer
         timer.activate()
-        log("power=\(externalPower().map { $0 ? "ac" : "battery" } ?? "unknown") events=\(source != nil)")
     }
     func setEnabled(_ flag: Bool, discardTrip: Bool = false, readingOnly: Bool = false) {
         lock.lock()
@@ -208,9 +188,8 @@ final class Monitor {
         lock.unlock()
         worker.async { [self] in
             revision += 1
-            if discardTrip { controller.reset() }
-            else if editing { controller.suspendForEditing(on: flag ? controller.radio.link : .unavailable) }
-            else { controller.cancelReturn() }
+            if discardTrip || !flag { controller.reset() }
+            else if editing { controller.suspendForEditing(on: controller.radio.link) }
             lock.withLock { applied = request }
             if enabled {
                 let state: String
@@ -231,7 +210,7 @@ final class Monitor {
         guard enabled else { timer?.schedule(deadline: .distantFuture); return }
         guard MacWiFi.isConsoleUser else {
             lock.withLock { observedLink = .unavailable }
-            if controller.plan.plugged != nil {
+            if controller.plan.lastLink != nil || controller.plan.trip != nil {
                 revision += 1
                 controller.reset()
             }
@@ -250,8 +229,7 @@ final class Monitor {
         lock.lock()
         if running && requested == applied { observedLink = link }
         lock.unlock()
-        let fallback = source == nil ? 1.0 : (controller.plan.closed == true ? 2.0 : 1.0)
-        let delay = min(fallback, controller.nextDelay)
+        let delay = controller.nextDelay
         timer?.schedule(deadline: .now() + max(0.05, delay), leeway: .milliseconds(75))
     }
 }

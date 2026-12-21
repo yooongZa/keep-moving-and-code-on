@@ -1,3 +1,3 @@
 "NSLocalNetworkUsageDescription" = "While the QR code is visible, your iPhone can download the hotspot shortcut and setup guide over the same Wi-Fi network.";
-"NSLocationUsageDescription" = "The app reads Wi-Fi names to identify your hotspot and find saved networks nearby. It does not collect location coordinates.";
-"NSLocationWhenInUseUsageDescription" = "The app reads Wi-Fi names to identify your hotspot and find saved networks nearby. It does not collect location coordinates.";
+"NSLocationUsageDescription" = "The app reads Wi-Fi names to detect disconnections and identify your hotspot. It does not collect location coordinates.";
+"NSLocationWhenInUseUsageDescription" = "The app reads Wi-Fi names to detect disconnections and identify your hotspot. It does not collect location coordinates.";

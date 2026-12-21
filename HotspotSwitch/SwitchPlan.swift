@@ -24,6 +24,19 @@ struct WiFi: Codable, Equatable {
 enum HotspotProfile {
     static let key = "RememberedHotspot"
 
+    static let workKey = "WorkOnly"
+
+    // Preserve the former opt-out default for existing registrations only.
+    static func workOnly(in defaults: UserDefaults, registered: Bool) -> Bool {
+        defaults.object(forKey: workKey) == nil ? registered : defaults.bool(forKey: workKey)
+    }
+
+    static func rememberWorkPreference(in defaults: UserDefaults, registered: Bool) {
+        if defaults.object(forKey: workKey) == nil {
+            defaults.set(workOnly(in: defaults, registered: registered), forKey: workKey)
+        }
+    }
+
     static func decode(_ data: Data?) -> WiFi? {
         guard let data, let wifi = try? JSONDecoder().decode(WiFi.self, from: data),
               wifi.canRemember else { return nil }
@@ -50,190 +63,124 @@ struct Trip: Codable, Equatable {
     let departed: TimeInterval
     // Trips from versions without a confirmed target must never be replayed.
     let hotspot: WiFi?
-    var plugged = false
     var requested = false
     var joined = false
-    var checkWhenReady = false
-    // Optional for trips saved by 2.0. Never disconnect a working network to retry.
     var attempts: Int?
     var retryAt: TimeInterval?
     var lostAt: TimeInterval?
-    var allowRetryOnWake: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case departed, hotspot, plugged, requested, joined, attempts, retryAt, lostAt, allowRetryOnWake
+        case departed, hotspot, requested, joined, attempts, retryAt, lostAt
     }
 }
 
 enum Action: Equatable {
-    case idle, wait, cancelled, switchToPhone(WiFi?), connected, check
-    case changed, disabled, unknown, reconnect, skipped
+    case idle, switchToPhone(WiFi?), connected, home
+    case disabled, unknown, reconnect, skipped
 }
 
-// Accessed by one serial queue. Each battery-to-AC edge can trigger one scan.
+// Owned exclusively by the radio queue. A positive observation of an ordinary
+// network followed by a confirmed disconnect is the only way to start a trip.
 struct SwitchPlan {
     let hotspot: WiFi?
-    var trip: Trip?
-    private(set) var plugged: Bool?
-    private(set) var closed: Bool?
-    private var recentWiFi: WiFi?
-    private var lastSeen: TimeInterval?
-    // Give a start hook a few seconds to arrive. This is not a trip yet:
-    // never persist it, and never follow the user onto a different Wi-Fi.
+    private(set) var trip: Trip?
+    private(set) var lastLink: Link?
     private var awaitingWork: Trip?
     var waitingForWork: Bool { awaitingWork != nil }
+
     init(hotspot: WiFi?, saved: Trip? = nil) {
         self.hotspot = hotspot?.canRemember == true ? hotspot : nil
         guard let target = self.hotspot, let saved, saved.hotspot == target, saved.joined else { return }
         trip = saved
         trip?.original = nil
-        plugged = saved.plugged
     }
 
-    mutating func observe(plugged ac: Bool, link: Link, now: TimeInterval,
-                          lid: Bool? = nil, working: Bool = false,
-                          workOnly: Bool = false) -> Action {
+    mutating func observe(link: Link, now: TimeInterval, working: () -> Bool, workOnly: Bool) -> Action {
         guard let hotspot else { return .idle }
-        defer {
-            plugged = ac
-            if let lid { closed = lid }
-            if let network = link.network {
-                recentWiFi = network.id == hotspot.id ? nil : network
-                lastSeen = now
-            } else if link == .off || link == .unavailable {
-                recentWiFi = nil
-            }
-        }
-        let left = plugged == true && !ac
-        let returned = plugged == false && ac
-        let packed = closed == false && lid == true && !ac
-        let reopened = closed == true && lid == false
-        let current = link.network
-        if let current, current.id == hotspot.id, current != hotspot {
-            let wasBusy = trip != nil
-            awaitingWork = nil
-            trip = nil
-            return wasBusy ? .changed : .idle
-        }
-        if link == .off {
-            let wasBusy = trip != nil
-            awaitingWork = nil
-            trip = nil
-            return left || wasBusy ? .disabled : .idle
-        }
-        if let candidate = awaitingWork {
-            if let current, current != candidate.original {
-                awaitingWork = nil
-                return .idle
-            }
-            if ac || reopened || link == .unavailable || !(0...3).contains(now - candidate.departed) {
-                awaitingWork = nil
-            } else if working {
-                trip = candidate
-                awaitingWork = nil
-            }
-        }
-        if (left || (packed && trip == nil)), current != hotspot, !(current == nil && trip?.joined == true) {
-            guard link != .unavailable, current == nil || current?.name != nil else {
-                trip = nil
-                return .unknown
-            }
-            let last = lastSeen.flatMap { now >= $0 && now - $0 <= 10 ? recentWiFi : nil }
-            let departure = Trip(original: current ?? (packed && !left ? last : nil), departed: now, hotspot: hotspot)
-            if !working && (workOnly || !left) && trip == nil {
-                if awaitingWork == nil { awaitingWork = departure }
-                return left ? .skipped : .idle
-            }
-            trip = departure
-            awaitingWork = nil
-        }
-        // This also covers starting the app on battery while already tethered.
-        if returned && current == hotspot && trip == nil {
-            trip = Trip(departed: now, hotspot: hotspot, joined: true)
-        }
-        guard var t = trip else { return .idle }
-        t.plugged = ac
-        t.checkWhenReady = ac && (returned || t.checkWhenReady)
+        defer { lastLink = link }
 
-        if current == hotspot {
-            let first = !t.joined
+        // A restart must not replay a disconnect that occurred while the app
+        // was absent. Retain a completed trip only if the phone is still in use.
+        if lastLink == nil && link != .connected(hotspot) { trip = nil }
+
+        switch link {
+        case .off, .unavailable:
+            let pending = trip?.requested == true || trip?.joined == true
+            awaitingWork = nil
+            trip = nil
+            return pending ? (link == .off ? .disabled : .unknown) : .idle
+        case .connected(let network):
+            awaitingWork = nil
+            guard var t = trip else { return .idle }
+            guard t.requested || t.joined else { trip = nil; return .idle }
+            // Any association, including a return to the source, takes
+            // precedence over retries. Never disrupt a manual selection.
+            guard network == hotspot else {
+                trip = nil
+                return network.id == hotspot.id ? .unknown : .home
+            }
+            let connected = !t.joined || t.lostAt != nil
             t.joined = true
             t.original = nil
-            let recovered = t.lostAt != nil
             t.retryAt = nil
             t.lostAt = nil
             t.attempts = nil
-            t.allowRetryOnWake = nil
-            if t.checkWhenReady {
-                t.checkWhenReady = false
-                trip = t
-                return .check
-            }
             trip = t
-            return first || recovered ? .connected : .idle
+            return connected ? .connected : .idle
+        case .disconnected:
+            break
         }
-        // Never override a different manually selected network.
-        if let current, t.joined || current != t.original {
-            trip = nil
-            return .changed
+
+        if let source = lastLink?.network, source.id != hotspot.id, source.name != nil {
+            awaitingWork = Trip(original: source, departed: now, hotspot: hotspot)
         }
+        if let candidate = awaitingWork {
+            let elapsed = now - candidate.departed
+            if workOnly {
+                guard (0...3).contains(elapsed) else {
+                    awaitingWork = nil
+                    return .skipped
+                }
+                guard working() else { return .idle }
+            }
+            awaitingWork = nil
+            trip = candidate
+        }
+        guard var t = trip else { return .idle }
         if t.joined {
-            // Let the system reassociate first. A redacted SSID is not proof of a drop.
-            if link == .disconnected {
-                if t.lostAt == nil {
-                    t.lostAt = now
-                    t.retryAt = now + 3
-                    t.attempts = 0
-                }
-                if let retry = t.retryAt, now >= retry {
-                    let n = t.attempts ?? 0
-                    t.attempts = n + 1
-                    t.retryAt = n < 2 ? now + (n == 0 ? 15 : 45) : nil
-                    trip = t
-                    return .reconnect
-                }
+            // Give macOS a chance to associate before attempting recovery.
+            if t.lostAt == nil {
+                t.lostAt = now
+                t.retryAt = now + 3
+                t.attempts = 0
+                trip = t
             }
+            guard let retry = t.retryAt, now >= retry else { return .idle }
+            let n = t.attempts ?? 0
+            t.attempts = n + 1
+            t.retryAt = n < 2 ? now + (n == 0 ? 15 : 45) : nil
             trip = t
-            return .idle
+            return .reconnect
         }
-        // Clear stale retries silently, including on wake after the deadline.
-        if now - t.departed >= 30 * 60 {
+
+        // Clear stale work silently on wake. A short gap while roaming
+        // between access points must not cause a hotspot association.
+        let age = now - t.departed
+        guard age >= 0, age < 30 * 60, t.requested || age <= 12 else {
             trip = nil
             return .idle
         }
-        if ac {
+        guard age >= 1, !t.requested || now >= (t.retryAt ?? .infinity) else { return .idle }
+        // The user may have enabled the restriction during the initial
+        // roaming window or between failed attempts.
+        if workOnly && !working() {
             trip = nil
-            return .cancelled
+            return .skipped
         }
-        if t.requested {
-            // Do not pull a user away from working Wi-Fi a second time. Retry
-            // after a real drop, or once when a locked Mac is opened again.
-            let retryWake = reopened && t.allowRetryOnWake == true && now - t.departed < 90
-            if retryWake || (link == .disconnected && now >= (t.retryAt ?? .infinity)) {
-                let n = t.attempts ?? 1
-                if n < 3 {
-                    t.allowRetryOnWake = false
-                    t.attempts = n + 1
-                    t.retryAt = n < 2 ? now + 20 : nil
-                    trip = t
-                    return .switchToPhone(t.original)
-                }
-            }
-            trip = t
-            return .idle
-        }
-        if now - t.departed < 0.65 && lid != true {
-            trip = t
-            return .wait
-        }
-        if link == .unavailable || now - t.departed > 12 {
-            trip = nil
-            return .unknown
-        }
+        let n = t.attempts ?? 0
         t.requested = true
-        t.attempts = 1
-        t.retryAt = now + 6
-        t.allowRetryOnWake = lid == true
+        t.attempts = n + 1
+        t.retryAt = n < 2 ? now + (n == 0 ? 6 : 20) : nil
         trip = t
         return .switchToPhone(t.original)
     }

@@ -75,9 +75,18 @@ enum SettingsTests {
             preview.note = note
             check(preview.networkDetail == nil)
         }
-        for note in [Note.unverified, .manual, .missing, .phoneOnline] {
+        for note in [Note.unverified, .manual, .skipped, .phoneOnline] {
             preview.note = note
             check(preview.networkDetail == note.message)
+        }
+        for note in [Note.disabled, .skipped, .manual, .lost, .unknown] {
+            preview.note = note
+            preview.currentLink = .off
+            check(preview.networkTitle == L("Wi-Fi off"))
+            preview.currentLink = .connected(WiFi(id: Data("local".utf8), security: 4))
+            check(preview.networkTitle == L("Ready to switch") && preview.networkDetail == nil)
+            preview.currentLink = .connected(phone)
+            check(preview.networkTitle == L("Using hotspot") && preview.networkDetail == Note.phone.message)
         }
         preview.automatic = false
         check(preview.networkDetail == nil)
@@ -155,6 +164,7 @@ enum SettingsTests {
         let cmds: [SettingsAction] = [.power,.finish,.refreshHooks,.automatic(false),.workOnly(true),.wifiMenu(false),
                                        .remote(false),.location,.check,.launchAtLogin(false),.launchAtLogin(true),.login,.log,
                                        .manual(.timed(15)),.manual(.unlimited),.manual(.stop),
+                                       .unplugEnabled(true),.unplugMinutes(10),.unplugMinutes(20),.unplugMinutes(30),.unplugEnabled(false),
                                        .grace(0),.grace(37),.grace(20),
                                        .provider(.codex, false),.provider(.claude, true),
                                        .provider(.antigravity, true),.provider(.gemini, false)]
@@ -184,8 +194,8 @@ enum SettingsTests {
         check(!model.state.canStart && model.state.canConfigure)
         check(!model.state.canFinish && model.state.menuRemote == nil)
         check(model.state.menuNetwork == "핫스팟 사용 중")
-        check(state.returnHint.contains("충전기") && state.returnHint.contains("저장된 Wi-Fi"))
-        check(state.returnHint.contains("핫스팟") && !state.returnHint.contains("30분"))
+        check(!state.hotspotHint.contains("충전기") && state.hotspotHint.contains("Wi-Fi"))
+        check(state.hotspotHint.contains("핫스팟") && !state.hotspotHint.contains("30분"))
         state.power = PowerSnapshot(hook: .integrated, service: "active", disabled: true, lidClosed: true,
                                    paused: false, active: 0, seconds: 65)
         check(state.powerTitle == "작업을 마치고 대기 중")
@@ -335,6 +345,20 @@ enum SettingsTests {
         for duration in [1, 15, 30, 60, 120, 1440] { check(idle.allowsManual(.timed(duration))) }
         check(!idle.allowsManual(.timed(0)) && !idle.allowsManual(.timed(1441)))
         check(idle.allowsManual(.unlimited) && !idle.allowsManual(.stop) && !idle.allowsManual(.add30))
+
+        check(!idle.power.unplugEnabled && idle.power.unplugMinutes == 10)
+        check(UnplugTimer.presets == [10, 20, 30])
+        var unplugged = sample(tools: [], service: "active")
+        unplugged.power.unplugEnabled = true
+        unplugged.power.unplugSeconds = 550
+        check(unplugged.timer.afterUnplug && unplugged.timer.clock == "00:09:10")
+        check(unplugged.unplugHint != idle.unplugHint && unplugged.timer.detail.contains("전원"))
+        check(unplugged.header.style == .timer && unplugged.timer.switchMode == .stop)
+        check(unplugged.allowsManual(.stop) && unplugged.allowsManual(.timed(30)) && unplugged.allowsManual(.unlimited))
+        check(!unplugged.allowsManual(.add30) && !unplugged.allowsManual(.add60))
+        check(!unplugged.power.canStartHotspotTrip)
+        unplugged.power.manualSeconds = 3600
+        check(!unplugged.timer.afterUnplug && unplugged.timer.clock == "01:00:00")
 
         var timed = sample(tools: [], manual: 2912)
         check(!timed.hasInactiveTimer && timed.timer.switchMode == .stop && timed.timer.title == "잠자기 방지")
@@ -1066,6 +1090,16 @@ enum SettingsTests {
             capture(SettingsContent(model: model), "settings-\(page)", size: SettingsWindow.defaultSize)
             capture(SettingsContent(model: model), "settings-\(page)-light", size: SettingsWindow.defaultSize)
         }
+        model.page = .power
+        let idlePower = s.power
+        s.power = sample(tools: [], service: "active").power
+        s.power.unplugEnabled = true
+        s.power.unplugMinutes = 20
+        s.power.unplugSeconds = 1180
+        model.refresh()
+        capture(SettingsContent(model: model), "settings-unplug", size: SettingsWindow.defaultSize)
+        capture(StatusMenu(model: model, select: { _ in }, quit: {}), "menu-unplug")
+        s.power = idlePower
         model.page = .hotspot
         s.allowed = true
         s.editingPhone = true
