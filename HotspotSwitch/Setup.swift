@@ -445,7 +445,7 @@ struct MenuPreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.12), lineWidth: 1))
                 .accessibilityLabel(L("Menu preview") + ". " + L("Switch on for 1 hour") + ". "
-                    + SleepTimer(seconds: 0).detail + " " + L("Display sleep and the screen saver work as usual."))
+                    + SleepTimer(seconds: 0).detail + " " + SleepTimer.displayHint)
                 .allowsHitTesting(false)
         } else {
             Text(SleepTimer(seconds: 0).detail)

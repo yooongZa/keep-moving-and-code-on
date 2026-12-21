@@ -226,6 +226,24 @@ struct StatusMenu: View {
 
 }
 
+private struct SleepOptionLabel<Title: View>: View {
+    let symbol: String
+    let hint: String
+    @ViewBuilder let title: () -> Title
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: symbol).font(.system(size: 16))
+                .frame(width: 19).foregroundStyle(.secondary).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                title().font(.system(size: 14, weight: .medium))
+                Text(hint).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 // Keep setup guidance, running tasks and the post-task delay with the link
 // that controls them. The timer switch never toggles detection.
 private struct DetectionLink: View {
@@ -235,15 +253,11 @@ private struct DetectionLink: View {
     var body: some View {
         Button(action: select) {
             HStack(spacing: 11) {
-                Image(systemName: SettingsPage.detection.symbol).font(.system(size: 16))
-                    .frame(width: 19).foregroundStyle(.secondary).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
+                SleepOptionLabel(symbol: SettingsPage.detection.symbol, hint: state.detectionHint) {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { title; status }.fixedSize()
                         VStack(alignment: .leading, spacing: 2) { title; status }
                     }
-                    Text(state.detectionHint).font(.system(size: 12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.bold())
@@ -257,7 +271,7 @@ private struct DetectionLink: View {
     }
 
     private var title: some View {
-        Text(SettingsPage.detection.name).font(.system(size: 14, weight: .medium))
+        Text(SettingsPage.detection.name)
     }
 
     @ViewBuilder private var status: some View {
@@ -378,7 +392,7 @@ struct KeepAwakeControls: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(invalid ? L("Enter 1 to 1,440 minutes.") : timer.detail)
                             .foregroundStyle(invalid ? Color.red : .secondary)
-                        Text(L("Display sleep and the screen saver work as usual."))
+                        Text(SleepTimer.displayHint)
                     }
                 }
             }
@@ -778,21 +792,32 @@ struct SettingsContent: View {
         if let message = s.message {
             Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        Divider()
-        DetectionLink(state: model.sleepState) { model.select(.detection) }
-            .background(surface, in: RoundedRectangle(cornerRadius: 12))
-        unplugOptions
+        card {
+            DetectionLink(state: model.sleepState) { model.select(.detection) }
+                .padding(.vertical, 5)
+            Divider().padding(.leading, 42)
+            unplugOptions
+        }
         protectionOptions
     }
 
     private var unplugOptions: some View {
-        card {
-            setting(L("Stay awake after unplugging"), on: s.power.unplugEnabled, action: SettingsAction.unplugEnabled)
-                .accessibilityIdentifier("unplug-enabled")
-            HStack(spacing: 12) {
-                Text(s.unplugHint)
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { s.power.unplugEnabled },
+                                 set: { model.perform(.unplugEnabled($0)) })) {
+                SleepOptionLabel(symbol: "powerplug", hint: s.unplugHint) {
+                    Text(L("Stay awake after unplugging"))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .accessibilityLabel(Text(L("Stay awake after unplugging")))
+            .accessibilityHint(Text(s.unplugHint))
+            .accessibilityIdentifier("unplug-enabled")
+            HStack {
+                Text(L("Duration")).foregroundStyle(s.power.unplugEnabled ? .primary : .secondary)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
                 Picker(L("Time after unplugging"), selection: Binding(
                     get: { s.power.unplugMinutes },
                     set: { model.perform(.unplugMinutes($0)) })) {
@@ -801,11 +826,12 @@ struct SettingsContent: View {
                     }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .disabled(!s.power.unplugEnabled)
                 .accessibilityIdentifier("unplug-minutes")
             }
-            .padding(.horizontal, 14).padding(.bottom, 12)
+            .padding(.leading, 30)
+            .disabled(!s.power.unplugEnabled)
         }
+        .padding(12)
         .disabled(!s.canConfigure)
     }
 

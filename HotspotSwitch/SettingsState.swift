@@ -66,6 +66,7 @@ struct SleepTimer {
     var isOn: Bool { seconds != 0 }
     var switchMode: ManualMode { isOn ? .stop : .timed(60) }
     var title: String { L("Prevent sleep") }
+    static var displayHint: String { L("Display sleep and screen saver follow Mac settings.") }
     var subtitle: String {
         if let clock { return L("{0} left", clock) }
         return isOn ? L("Until stopped") : L("Switch on for 1 hour")
@@ -435,7 +436,7 @@ struct SettingsState: Equatable {
 
     var unplugHint: String {
         timer.afterUnplug ? L("Changes apply the next time you unplug.")
-            : L("Starts only when no task, timer or post-task wait is active.")
+            : L("No new timer starts if sleep is already prevented.")
     }
 
     // Check live state again when handling a click. A timer may have expired

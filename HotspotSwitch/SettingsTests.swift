@@ -342,6 +342,8 @@ enum SettingsTests {
         check(idle.timer.title == "잠자기 방지" && idle.timer.switchMode == .timed(60))
         check(idle.timer.clock == nil && idle.detectionHint.contains("설정하면") && idle.detectionDetail.contains("Codex"))
         check(idle.timer.subtitle == L("Switch on for 1 hour"))
+        check(SleepTimer.displayHint == "화면 꺼짐과 화면 보호기는 Mac의 설정에 따라 작동합니다.")
+        check(sample().unplugHint == "잠자기 방지 중에는 새 타이머를 시작하지 않습니다.")
         for duration in [1, 15, 30, 60, 120, 1440] { check(idle.allowsManual(.timed(duration))) }
         check(!idle.allowsManual(.timed(0)) && !idle.allowsManual(.timed(1441)))
         check(idle.allowsManual(.unlimited) && !idle.allowsManual(.stop) && !idle.allowsManual(.add30))
@@ -1092,6 +1094,9 @@ enum SettingsTests {
         }
         model.page = .power
         let idlePower = s.power
+        s.power = sample().power
+        model.refresh()
+        capture(SettingsContent(model: model), "settings-power-task", size: SettingsWindow.defaultSize)
         s.power = sample(tools: [], service: "active").power
         s.power.unplugEnabled = true
         s.power.unplugMinutes = 20

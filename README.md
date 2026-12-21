@@ -25,7 +25,7 @@ The [current product specification](docs/APP_SPEC.md) defines the baseline for t
 
 Version 3.3 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.3.md)
 
-Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awake with the lid open or closed. Display sleep and the screen saver still work. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
+Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awake with the lid open or closed. Display sleep and the screen saver follow your Mac’s settings. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
 
 <a id="permissions"></a>
 
