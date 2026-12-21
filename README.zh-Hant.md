@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.3/KEEP-MOVING-AND-CODE-ON-3.3-28.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.4/KEEP-MOVING-AND-CODE-ON-3.4-29.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -15,13 +15,11 @@
 
 這款免費的 macOS 選單列 App 可讓 MacBook 在闔上螢幕後繼續執行本機任務。你可以手動設定計時器，或連接 Codex、Claude Code、Antigravity 和 Gemini CLI。若有需要，也能讓 Mac 在你出門時自動切換到 iPhone 的個人熱點。
 
-> 以下的中斷電源後防止睡眠和 Wi-Fi 中斷時自動連線功能僅適用於開發版，已發行的 3.3 版尚未包含這些變更。
-
 - **闔上螢幕時的過熱與電池保護** — 當電池電量低於 20%、無法讀取電量，或 macOS 回報熱狀態為 `serious` 或 `critical` 時，App 會允許 Mac 進入睡眠。
-- **自動切換至個人熱點** — iPhone 中斷 Wi-Fi 連線時，可透過自動化操作開啟個人熱點。在開發版中，Mac 本身的 Wi-Fi 連線中斷時，才會嘗試連上 iPhone 個人熱點。 [設定方式](#記住一部-iphone)
-- **已通過 Apple 公證** — [3.3 版（組建編號 28）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.3)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
+- **自動切換至個人熱點** — iPhone 中斷 Wi-Fi 連線時，可透過自動化操作開啟個人熱點。在 Mac 上開啟自動連線後，Mac 的 Wi-Fi 連線中斷時就會嘗試連上已登記的個人熱點。 [設定方式](#記住一部-iphone)
+- **已通過 Apple 公證** — [3.4 版（組建編號 29）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.4)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
 
-3.3 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.3.md)
+3.4 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.4.md)
 
 開啟「防止睡眠」後，Mac 會保持喚醒 1 小時，也可以直接選擇時間。在這段時間內，打開或闔上螢幕都能繼續執行任務。顯示器睡眠和螢幕保護程式會依照 Mac 的設定運作。設定「自動偵測任務」後，已連接的程式開發工具執行任務時也會防止 Mac 睡眠。
 
@@ -29,7 +27,7 @@
 
 ## 安裝與權限說明
 
-**發行版 3.3** · 如果你的 MacBook 搭載 Apple 晶片且執行 macOS 26 或以上版本，請下載[最新版安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
+**發行版 3.4** · 如果你的 MacBook 搭載 Apple 晶片且執行 macOS 26 或以上版本，請下載[最新版安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
 1. 打開 MacBook 螢幕，再打開下載的 `.pkg` 檔案。若要更新，請先完成任務、停止計時器並結束舊版 App。
 2. 安裝程式會一併安裝 App 和電源服務。若 macOS 要求管理者認證，請在安裝視窗完成認證。這台 Mac 上的所有帳號共用電源服務。服務只在需要時暫時調整睡眠設定，之後只還原它變更的設定。螢幕鎖定仍然有效。
@@ -70,7 +68,7 @@ App 在這台 Mac 上偵測任務，任務狀態中不會儲存提問和回答�
 
 你可以從選單或「設定 → 防止睡眠」啟動、延長或停止同一個計時器。在選單中按一下「自動偵測任務」或「iPhone 個人熱點」，即可開啟對應的設定標籤頁。
 
-若要在拔下充電器後留出遠端連線的時間，請在「設定 → 防止睡眠」中開啟「中斷電源後防止睡眠」。此選項預設關閉，可選擇 10 分鐘（預設）、20 分鐘或 30 分鐘，無須設定自動偵測任務。
+若要在拔下充電器後留出遠端連線的時間，請在「設定 → 防止睡眠」中開啟「中斷電源後防止睡眠」。此選項預設關閉。開啟後，請在「持續時間」選擇 10 分鐘（預設）、20 分鐘或 30 分鐘。無須設定自動偵測任務。
 
 下次拔下充電器時，如果沒有執行中的任務、手動計時器或任務結束後的等候時間，且未暫停防止睡眠功能，計時器就會啟動。重新接上電源後，此計時器會結束。若偵測到新任務或你手動設定了計時器，App 會依相應條件繼續防止睡眠。
 

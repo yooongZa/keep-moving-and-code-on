@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.3/KEEP-MOVING-AND-CODE-ON-3.3-28.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.4/KEEP-MOVING-AND-CODE-ON-3.4-29.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -15,15 +15,13 @@
 
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
 
-> The unplug timer and Wi-Fi disconnection behavior below are in the development build. The 3.3 download predates these changes.
-
-The [current product specification](docs/APP_SPEC.md) defines the baseline for the development build, including task protection, hotspot switching and recovery.
+The [3.4 product specification](docs/APP_SPEC.md) explains when the app keeps your Mac awake, switches to a hotspot and restores a connection.
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
-- **Automatic hotspot switching** — An iPhone automation can turn on Personal Hotspot when your phone loses Wi-Fi. In the development build, your Mac tries to join when its own Wi-Fi connection drops. [Set up your hotspot](#remember-one-iphone)
-- **Apple notarization** — The [3.3 build 28 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.3) (`.pkg`) is signed with Developer ID and notarized by Apple.
+- **Automatic hotspot switching** — An iPhone automation can turn on Personal Hotspot when your phone loses Wi-Fi. With auto-join enabled, your Mac tries to join the saved hotspot when it loses Wi-Fi. [Set up your hotspot](#remember-one-iphone)
+- **Apple notarization** — The [3.4 build 29 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.4) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
-Version 3.3 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.3.md)
+Version 3.4 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.4.md)
 
 Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awake with the lid open or closed. Display sleep and the screen saver follow your Mac’s settings. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
 
@@ -31,7 +29,7 @@ Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awak
 
 ## Installation and permissions
 
-**Release 3.3** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
+**Release 3.4** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
 1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
 2. If macOS asks for administrator approval, confirm in the installer. The app includes a background power service shared by all accounts on this Mac. It temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
@@ -72,7 +70,7 @@ Connecting or disconnecting the charger leaves the manual timer’s end time unc
 
 The menu and **Settings → Prevent sleep** control the same timer. Start, extend or stop it in either place. Choose **Automatic task detection** or **iPhone hotspot** in the menu to open that tab.
 
-To leave time for a remote connection after unplugging, turn on **Stay awake after unplugging** in **Settings → Prevent sleep**. It’s off by default. Choose 10 (default), 20 or 30 minutes.
+To leave time for a remote connection after unplugging, turn on **Stay awake after unplugging** in **Settings → Prevent sleep**. This option is off by default. Under **Duration**, choose 10 (default), 20 or 30 minutes. You can use it without automatic task detection.
 
 The next time you unplug, the timer starts even without a coding tool, provided no task, manual timer or post-task delay is active and protection is not paused. Reconnecting power ends this timer. If a task starts or you set a manual timer, that protection takes over.
 

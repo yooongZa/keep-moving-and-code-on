@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.3/KEEP-MOVING-AND-CODE-ON-3.3-28.pkg"><img src="docs/images/download-ko.svg" width="192" alt="Mac용 다운로드 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.4/KEEP-MOVING-AND-CODE-ON-3.4-29.pkg"><img src="docs/images/download-ko.svg" width="192" alt="Mac용 다운로드 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -15,15 +15,13 @@
 
 MacBook을 닫고 이동할 때 작업을 이어 가도록 돕는 무료 메뉴 막대 앱입니다. 시간을 직접 정하거나 Codex, Claude Code, Antigravity, Gemini CLI에서 작업을 감지할 수 있습니다. 이동할 때 iPhone 핫스팟으로 연결하는 기능은 선택 사항입니다.
 
-> 아래의 전원 분리 후 잠자기 방지와 Wi-Fi 연결 해제에 따른 핫스팟 전환은 개발 버전에 적용한 변경 사항입니다. 배포 중인 3.3에는 포함되지 않습니다.
-
-[개발 버전 제품 명세](docs/APP_SPEC.md)에서 제품 컨셉, 사용자 흐름과 구현 조건을 확인할 수 있습니다.
+[3.4 제품 명세](docs/APP_SPEC.md)에서 작업을 유지하고 핫스팟에 연결하는 조건을 확인할 수 있습니다.
 
 - **덮개를 닫았을 때 발열·배터리 보호** — 배터리 잔량이 20% 미만이거나 잔량을 읽을 수 없으면 앱이 잠자기 방지를 해제합니다. macOS가 발열 상태를 심각(`serious`) 또는 위험(`critical`)으로 보고할 때도 해제합니다.
-- **핫스팟 자동 전환** — iPhone은 자신의 Wi-Fi 연결이 끊기면 단축어로 개인용 핫스팟을 켤 수 있습니다. 개발 버전에서는 Mac도 자신의 Wi-Fi 연결이 끊긴 시점에 핫스팟 연결을 시도합니다. [핫스팟 설정 방법](#iphone-핫스팟-한-번만-등록하기)
-- **Apple 공증 완료** — [3.3 빌드 28 설치 파일(`.pkg`)](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.3)은 Developer ID로 서명했으며 Apple 공증을 받았습니다.
+- **핫스팟 자동 전환** — iPhone은 자신의 Wi-Fi 연결이 끊기면 단축어로 개인용 핫스팟을 켤 수 있습니다. 자동 연결을 켠 Mac은 Wi-Fi 연결이 끊기면 등록한 핫스팟에 연결을 시도합니다. [핫스팟 설정 방법](#iphone-핫스팟-한-번만-등록하기)
+- **Apple 공증 완료** — [3.4 빌드 29 설치 파일(`.pkg`)](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.4)은 Developer ID로 서명했으며 Apple 공증을 받았습니다.
 
-3.3 버전은 한국어, 영어, 일본어, 중국어 간체·번체를 지원합니다. Mac에서는 macOS에서 이 앱에 지정한 언어로 표시합니다. QR 코드를 스캔하면 iPhone 브라우저의 언어 설정에 맞춰 안내 페이지가 열립니다. [릴리스 노트](docs/releases/3.3.md)
+3.4 버전은 한국어, 영어, 일본어, 중국어 간체·번체를 지원합니다. Mac에서는 macOS에서 이 앱에 지정한 언어로 표시합니다. QR 코드를 스캔하면 iPhone 브라우저의 언어 설정에 맞춰 안내 페이지가 열립니다. [릴리스 노트](docs/releases/3.4.md)
 
 **잠자기 방지**를 켜면 한 시간 동안, 시간을 직접 고르면 정한 시간 동안 덮개를 열거나 닫아도 작업이 이어집니다. 화면 꺼짐과 화면 보호기는 Mac의 설정에 따라 작동합니다. **작업 자동 감지**를 설정하면 코딩 도구가 작업하는 동안에도 잠자기를 막습니다.
 
@@ -31,7 +29,7 @@ MacBook을 닫고 이동할 때 작업을 이어 가도록 돕는 무료 메뉴 
 
 ## 설치와 권한 안내
 
-**배포판 3.3** · Apple Silicon MacBook에서 macOS 26 이상을 사용하고 있다면 [최신 설치 파일](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)을 받으세요.
+**배포판 3.4** · Apple Silicon MacBook에서 macOS 26 이상을 사용하고 있다면 [최신 설치 파일](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)을 받으세요.
 
 1. 업데이트할 때는 먼저 작업과 타이머를 마치고 기존 앱을 종료하세요. 덮개를 연 상태에서 내려받은 `.pkg` 파일을 실행하세요.
 2. macOS가 관리자 인증을 요청하면 설치 창에서 인증하세요. 이 Mac의 모든 계정이 함께 쓰는 전원 서비스가 설치됩니다. 이 서비스는 작업 중에 Mac이 잠들지 않도록 돕고, 보호가 끝나면 서비스가 변경한 설정만 되돌립니다. 화면 잠금은 유지됩니다.
@@ -72,7 +70,7 @@ MacBook을 닫고 이동할 때 작업을 이어 가도록 돕는 무료 메뉴 
 
 메뉴와 **설정 → 잠자기 방지**에서 같은 타이머를 시작하고 연장하거나 끌 수 있습니다. 메뉴에서 **작업 자동 감지**나 **iPhone 핫스팟**을 누르면 해당 설정 탭이 열립니다.
 
-충전기를 뽑은 뒤 원격으로 접속할 시간을 확보하려면 **설정 → 잠자기 방지**에서 **전원 연결 해제 후 잠자기 방지**를 켜세요. 처음에는 꺼져 있고, 10분(기본값)·20분·30분 중에서 고를 수 있습니다. 작업 자동 감지를 설정하지 않아도 됩니다.
+충전기를 뽑은 뒤 원격으로 접속할 시간을 확보하려면 **설정 → 잠자기 방지**에서 **전원 연결 해제 후 잠자기 방지**를 켜세요. 이 옵션은 기본으로 꺼져 있습니다. 켠 뒤 바로 아래 **유지 시간**에서 10분(기본값)·20분·30분 중 하나를 고르세요. 작업 자동 감지를 설정하지 않아도 됩니다.
 
 다음에 충전기를 뽑을 때 감지한 작업, 수동 타이머, 작업 종료 후 대기가 없고 전체 일시 정지 상태가 아니면 타이머가 시작됩니다. 충전기를 다시 꽂으면 이 타이머는 끝납니다. 그 전에 작업을 감지하거나 시간을 직접 설정하면 해당 조건에 따라 잠자기 방지를 이어갑니다.
 
