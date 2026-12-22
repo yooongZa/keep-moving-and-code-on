@@ -534,7 +534,7 @@ struct WelcomeView: View {
 
     private var firstRun: some View {
         let power = model.state.power
-        let needsInstaller = power.service == "missing" || power.needsRepair
+        let needsInstaller = power.service == "missing" || model.state.offersRepair
         let maxHeight = max(300, (NSScreen.main?.visibleFrame.height ?? 760) - 72)
         return VStack(alignment: .leading, spacing: 14) {
             ViewThatFits(in: .vertical) {
@@ -549,6 +549,8 @@ struct WelcomeView: View {
                 Label(L("Keeping your Mac awake with the lid closed requires a power service. macOS may ask for administrator approval to install it."),
                       systemImage: "lock.shield")
                     .fixedSize(horizontal: false, vertical: true)
+            } else if model.state.header.style == .external {
+                Label(power.status, systemImage: "info.circle").foregroundStyle(.secondary)
             } else {
                 Label(power.status, systemImage: "exclamationmark.triangle")
             }

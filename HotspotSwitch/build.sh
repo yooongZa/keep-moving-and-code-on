@@ -25,7 +25,7 @@ phone=(PhoneSetup.swift PhoneTransfer.swift PhoneShortcut.swift)
 settings=(CodexApprovalMonitor.swift Setup.swift MenuIcon.swift SettingsState.swift SettingsWindow.swift "${phone[@]}")
 swiftc "${flags[@]}" Localization.swift "${phone[@]}" PhoneTests.swift -o "$work/PhoneTests"
 "$work/PhoneTests"
-swiftc "${flags[@]}" "${sources[@]}" "${settings[@]}" SettingsTests.swift -o "$work/SettingsTests"
+swiftc "${flags[@]}" "${sources[@]}" "${settings[@]}" RemoteScreenPlan.swift SettingsTests.swift -o "$work/SettingsTests"
 "$work/SettingsTests"
 resources="$app/Contents/Resources/Power"
 guide="$app/Contents/Resources/HookGuide"

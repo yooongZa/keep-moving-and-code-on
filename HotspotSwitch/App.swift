@@ -534,7 +534,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             installing: false, missingProviders: missingProviders, message: lastPowerNote, note: status, allowed: allowed,
             automatic: !paused, workOnly: UserDefaults.standard.bool(forKey: Monitor.workKey),
             wifiMenu: WiFiMenu.optedIn, accessibility: AXIsProcessTrusted(),
-            remoteEnabled: remote.enabled, remoteStatus: remote.status)
+            remoteEnabled: remote.enabled, remoteStatus: remote.status, remoteDisplay: remote.displayState)
 
         snapshot.hookStatus = hookStatus
         snapshot.hotspot = monitor.hotspot

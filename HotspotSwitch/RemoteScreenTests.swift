@@ -26,7 +26,7 @@ enum RemoteScreenTests {
         check(p.next(s, now: 0) == .settle)
         check(p.next(s, now: 2) == .settle)
         s.otherDisplay = true
-        check(released(p.next(s, now: 4)))
+        check(p.next(s, now: 4) == .release(.otherDisplay, L("Using the connected display")))
         s.otherDisplay = false
         check(p.next(s, now: 5) == .settle)
         s.displaysKnown = false
@@ -35,30 +35,39 @@ enum RemoteScreenTests {
         check(p.next(s, now: 10) == .settle)
         check(p.next(s, now: 14) == .create)
         s.ownedID = 8
-        check(p.next(s, now: 15) == .hold(lit: false, wake: false))
+        check(p.next(s, now: 15) == .hold(.preparing))
         s.visible = true
         s.locked = true
-        check(p.next(s, now: 16) == .hold(lit: false, wake: false))
+        s.active = true
         s.protectedWork = true
-        check(p.next(s, now: 18) == .hold(lit: true, wake: false))
-        check(p.next(s, now: 20) == .hold(lit: true, wake: true))
-        check(p.next(s, now: 22) == .hold(lit: true, wake: false))
+        check(p.next(s, now: 16) == .hold(.preparing)) // not the main display
         s.main = true
-        s.awake = true
-        check(p.next(s, now: 26) == .hold(lit: true, wake: false))
+        check(p.next(s, now: 18) == .hold(.keepingAwake))
         s.locked = false
-        check(p.next(s, now: 28) == .hold(lit: false, wake: false))
+        check(p.next(s, now: 20) == .hold(.keepingAwake))
         s.locked = true
-        s.awake = false
-        check(p.next(s, now: 30) == .hold(lit: true, wake: false))
-        check(p.next(s, now: 31) == .hold(lit: true, wake: true))
+        check(p.next(s, now: 22) == .hold(.keepingAwake))
+        // A sleeping display stays connected without an assertion or a wake request.
+        s.asleep = true
+        check(p.next(s, now: 24) == .hold(.asleep))
+        s.locked = false
+        s.active = false
+        s.main = false
+        check(p.next(s, now: 26) == .hold(.asleep))
+        s.locked = true
+        check(p.next(s, now: 28) == .hold(.asleep))
+        s.asleep = false
+        s.main = true
+        check(p.next(s, now: 29) == .hold(.preparing))
+        s.active = true
+        check(p.next(s, now: 30) == .hold(.keepingAwake))
         s.protectedWork = false
-        check(p.next(s, now: 32) == .hold(lit: false, wake: false))
+        check(p.next(s, now: 32) == .hold(.ready))
         s.protectedWork = true
-        s.awake = true
         s.displaysKnown = false
-        check(p.next(s, now: 34) == .hold(lit: false, wake: false))
+        check(p.next(s, now: 34) == .hold(.preparing))
         s.displaysKnown = true
+        check(p.next(s, now: 36) == .hold(.keepingAwake))
         let blockers: [(inout Plan.Sample) -> Void] = [
             { $0.enabled = false }, { $0.closed = false }, { $0.closed = nil },
             { $0.battery = nil }, { $0.battery = 19 }, { $0.battery = 101 }, { $0.owner = false },
@@ -82,7 +91,7 @@ enum RemoteScreenTests {
         check(released(p.next(s, now: 70)))
         check(p.next(s, now: 80) == .create)
         s.ownedID = 9
-        check(p.next(s, now: 81) == .hold(lit: false, wake: false))
+        check(p.next(s, now: 81) == .hold(.preparing))
         check(released(p.next(s, now: 90)))
         s.ownedID = nil
         check(released(p.next(s, now: 150)))
@@ -93,23 +102,32 @@ enum RemoteScreenTests {
         check(p.next(s, now: 156) == .create)
         p = Plan()
         s = Plan.Sample(closed: true, battery: 85, ownedID: 8, visible: true,
-                        main: true, awake: true, locked: true)
-        // A locked virtual display does not need a wake request without protected work.
-        check(p.next(s, now: 160) == .hold(lit: false, wake: false))
+                        main: true, active: true, locked: true)
+        // A connected display alone never extends the lifetime of a task.
+        check(p.next(s, now: 160) == .hold(.ready))
         s.protectedWork = true
-        check(p.next(s, now: 161) == .hold(lit: true, wake: false))
+        check(p.next(s, now: 161) == .hold(.keepingAwake))
         s.otherDisplay = true
         check(released(p.next(s, now: 162)))
         s.ownedID = nil
-        s.awake = false
+        s.active = false
         check(released(p.next(s, now: 163)))
         check(released(p.next(s, now: 170)))
         s.otherDisplay = false
         check(p.next(s, now: 171) == .settle)
         s.ownedID = 9
-        check(p.next(s, now: 177) == .hold(lit: true, wake: false))
+        s.active = true
+        check(p.next(s, now: 177) == .hold(.keepingAwake))
         s.protectedWork = false
-        check(p.next(s, now: 179) == .hold(lit: false, wake: false))
+        check(p.next(s, now: 179) == .hold(.ready))
+        // Simulate lock and unlock transitions across several display idle timeouts.
+        s.protectedWork = true
+        for (index, elapsed) in [0, 2, 318, 320, 636, 638, 954, 956].enumerated() {
+            s.locked = index.isMultiple(of: 2)
+            check(p.next(s, now: 180 + Double(elapsed)) == .hold(.keepingAwake))
+        }
+        s.enabled = false
+        check(p.next(s, now: 1200) == .release(.standby, L("Virtual display off")))
         print("\(checks) remote screen policy checks passed")
     }
 }

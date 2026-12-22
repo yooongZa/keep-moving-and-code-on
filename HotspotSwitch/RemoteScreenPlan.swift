@@ -1,5 +1,9 @@
 import Foundation
 
+enum RemoteDisplayState: Equatable {
+    case standby, preparing, ready, keepingAwake, asleep, unavailable, otherDisplay
+}
+
 // The policy is independent of Wi-Fi, the remote client's process name and the user's credentials.
 struct RemoteScreenPlan {
     // With no physical screen macOS publishes its own "unkn"/"virt" placeholder.
@@ -24,18 +28,17 @@ struct RemoteScreenPlan {
         var ownedID: UInt32?
         var visible = false
         var main = false
-        var awake = false
+        var active = false
+        var asleep = false
         var protectedWork = false
         var locked = false
     }
     enum Step: Equatable {
-        case release(String), settle, create, hold(lit: Bool, wake: Bool)
+        case release(RemoteDisplayState, String), settle, create, hold(RemoteDisplayState)
     }
     private var eligibleSince: TimeInterval?
     private var seenID: UInt32?
     private var foundAt: TimeInterval = 0
-    private var didPulse = false
-    private var wasLit = false
     private var retryAfter: TimeInterval = 0
     private(set) var failures = 0
 
@@ -43,17 +46,17 @@ struct RemoteScreenPlan {
         failures += 1
         retryAfter = now + (failures == 1 ? 15 : 120)
     }
-    private mutating func release(_ reason: String) -> Step {
+    private mutating func release(_ reason: String, state: RemoteDisplayState = .unavailable) -> Step {
         eligibleSince = nil
         seenID = nil
-        return .release(reason)
+        return .release(state, reason)
     }
     mutating func next(_ s: Sample, now: TimeInterval) -> Step {
         if !s.enabled || s.closed == false {
             self = Self()
-            return .release(s.enabled ? L("Prepared when the lid closes.") : L("Virtual display off"))
+            return .release(.standby, s.enabled ? L("Prepared when the lid closes.") : L("Virtual display off"))
         }
-        guard s.closed == true, !s.suspended, s.owner else { return release(L("Waiting for your session")) }
+        guard s.closed == true, !s.suspended, s.owner else { return release(L("Waiting for your session"), state: .standby) }
         guard s.safeTemperature else { return release(L("Virtual display stopped due to heat")) }
         guard let battery = s.battery, (20...100).contains(battery) else { return release(L("Virtual display stopped due to battery status")) }
         guard s.diskCompatible else { return release(L("Virtual display on hold to avoid a conflict with DiskOUT")) }
@@ -61,34 +64,32 @@ struct RemoteScreenPlan {
         guard s.displaysKnown else {
             // Never create a second display or tear down a working one on a transient query error.
             eligibleSince = nil
-            return s.ownedID == nil ? .settle : .hold(lit: false, wake: false)
+            return s.ownedID == nil ? .settle : .hold(.preparing)
         }
-        guard !s.otherDisplay else { return release(L("Using the connected display")) }
+        guard !s.otherDisplay else { return release(L("Using the connected display"), state: .otherDisplay) }
         guard let id = s.ownedID else {
             seenID = nil
             if eligibleSince == nil { eligibleSince = now }
-            if now < retryAfter { return .release(L("Waiting to retry the virtual display")) }
+            if now < retryAfter { return .release(.unavailable, L("Waiting to retry the virtual display")) }
             // Let clamshell, monitor hot-plug and other virtual display providers settle.
             return now - (eligibleSince ?? now) >= 3 ? .create : .settle
         }
         if id != seenID {
             seenID = id
             foundAt = now
-            didPulse = false
-            wasLit = false
         }
         if !s.visible && now - foundAt >= 8 {
             failed(at: now)
             return release(L("Could not verify the virtual display connection"))
         }
-        if s.visible && s.awake && s.main { failures = 0; retryAfter = 0 }
-        // Never keep an unlocked desktop lit. Do not repeatedly wake a screen put to sleep by the user.
-        let lit = s.visible && s.protectedWork && s.locked
-        if !lit { didPulse = false }
-        if lit && !wasLit { foundAt = now }
-        wasLit = lit
-        let wake = lit && !didPulse && (!s.awake || !s.main) && now - foundAt >= 1
-        if wake || (lit && s.awake && s.main) { didPulse = true }
-        return .hold(lit: lit, wake: wake)
+        // The idle display assertion affects the entire Mac. Only keep it while
+        // our own display is the sole usable, awake main screen. Lock changes
+        // affect the status text only. Never synthesize activity to wake a screen.
+        guard s.visible else { return .hold(.preparing) }
+        guard !s.asleep else { return .hold(.asleep) }
+        guard s.main, s.active else { return .hold(.preparing) }
+        failures = 0
+        retryAfter = 0
+        return .hold(s.protectedWork ? .keepingAwake : .ready)
     }
 }

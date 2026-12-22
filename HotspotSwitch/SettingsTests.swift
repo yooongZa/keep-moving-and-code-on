@@ -47,6 +47,7 @@ enum SettingsTests {
         checkGuide()
         checkTimerMenu()
         checkTimerTransitions()
+        checkPowerNotices()
         checkSettingsNavigation()
         checkTaskTrials()
         check(LoginItem(.notRegistered) == .disabled)
@@ -67,7 +68,7 @@ enum SettingsTests {
             activeProviders: [.codex]),
             note: .permission, allowed: false,
             wifiMenu: true, accessibility: true, remoteStatus: "연결된 가상 화면 사용 중",
-            virtualName: "Sill Desktop", resolution: "2568 × 1600", hotspot: phone)
+            remoteDisplay: .otherDisplay, virtualName: "Sill Desktop", resolution: "2568 × 1600", hotspot: phone)
         check(state.networkDetail?.contains("위치 접근") == true)
         var preview = state
         preview.allowed = true
@@ -219,6 +220,7 @@ enum SettingsTests {
             lidClosed: closed, paused: false, active: tools.count, seconds: grace,
             manualSeconds: manual, activeProviders: tools)
         return SettingsState(power: power, missingProviders: Set(WorkProvider.allCases).subtracting(tools),
+            remoteDisplay: closed && mode == "active" ? .keepingAwake : .standby,
             virtualName: closed && mode == "active" ? "가상 화면" : nil,
             currentLink: .connected(closed && !ac ? phone : WiFi(id: Data("Test".utf8), security: 0)), hotspot: phone)
     }
@@ -277,7 +279,7 @@ enum SettingsTests {
         live = mismatch
         live.busy = false
         model.refresh()
-        check(model.sleepState.header.style == .attention && model.sleepState.hasInactiveTimer)
+        check(model.sleepState.header.style == .pending && model.sleepState.hasInactiveTimer)
         for service in ["thermal", "low-battery", "battery-unknown", "preexisting", "external-change", "missing"] {
             live = idle
             model.refresh()
@@ -399,7 +401,7 @@ enum SettingsTests {
         mixed.power.manualSeconds = 0
         mixed.power.service = "idle"
         // The service has released its request but another setting still prevents sleep.
-        check(mixed.header.style == .attention)
+        check(mixed.header.style == .external && !mixed.powerOn && mixed.canStart)
         mixed = sample()
         check(!mixed.allowsManual(.add30) && !mixed.allowsManual(.stop))
         check(sample(closed: true, manual: 60).detectionDetail == mixed.detectionDetail)
@@ -416,6 +418,72 @@ enum SettingsTests {
             check(!blocked.canChooseDuration && blocked.hasInactiveTimer)
             check(blocked.allowsManual(.stop) && !sample(service: service).allowsManual(.timed(60)))
         }
+    }
+
+    private static func externalTimer(disabled: Bool? = true) -> SettingsState {
+        var s = sample()
+        s.power = PowerSnapshot(hook: .integrated, service: "preexisting", disabled: disabled,
+            lidClosed: false, paused: false, active: 2, seconds: 0, manualSeconds: 3600, activeProviders: [.codex])
+        return s
+    }
+
+    private static func checkPowerNotices() {
+        var s = externalTimer()
+        check(s.header.style == .external && s.header.title == "잠자기 방지 중")
+        check(s.header.detail.contains("다른 설정") && s.powerButton == nil)
+        check(!s.powerOn && !s.power.protectedWork && s.hasInactiveTimer)
+        check(s.detectionBadge == nil && s.detectionHint == "Codex · 작업 2개 진행 중")
+        check(s.timer.remainingLabel == "타이머 60분 남음" && s.allowsManual(.stop))
+        check(SleepTimer(seconds: 61).remainingLabel == "타이머 2분 남음")
+        check(SleepTimer(seconds: -1).remainingLabel == "타이머 무제한")
+        check(!s.canChooseDuration && !s.allowsManual(.add30))
+        s.power.manualSeconds = 0
+        check(s.header.style == .external && !s.hasInactiveTimer && s.power.active == 2)
+        s = externalTimer(disabled: nil)
+        check(s.header.style == .attention && !s.header.detail.contains("다른 설정"))
+        check(!s.power.status.contains("다른 설정"))
+        for service in ["idle", "expired"] {
+            s = externalTimer()
+            s.power.service = service
+            check(s.header.style == .pending && !s.header.detail.contains("다른 설정"))
+            s.power.manualSeconds = 0
+            check(s.header.style == .external && !s.header.detail.contains("다른 설정"))
+        }
+        for service in ["stale", "stopped", "wrong-owner", "service-mismatch", "error"] {
+            let failed = sample(tools: [], service: service)
+            check(failed.header.style == .attention && failed.offersRepair && !failed.canStart)
+            check(failed.header.title == "잠자기 방지를 시작할 수 없습니다." && failed.powerButton == "다시 설정하기")
+            check(failed.canRepair && failed.header.detail.contains("다시 설정"))
+        }
+        var live = sample(tools: [], service: "stale")
+        var actions = [SettingsAction]()
+        let model = SettingsModel(read: { live }, handle: { actions.append($0) })
+        model.retryKeepAwake()
+        check(actions == [.updateService])
+        for blocked in [sample(closed: true, tools: [], service: "stale"), sample(service: "stale"),
+                        sample(tools: [], manual: 120, service: "stale")] {
+            live = blocked
+            model.retryKeepAwake()
+            check(actions == [.updateService] && !model.state.canRepair && model.state.header.detail.contains("덮개"))
+        }
+        live = sample(tools: [])
+        model.retryKeepAwake()
+        check(actions == [.updateService] && !model.state.offersRepair)
+        for service in ["low-battery", "thermal", "battery-unknown"] {
+            let limited = sample(service: service)
+            check(limited.header.style == .safety && !limited.offersRepair)
+        }
+        s = sample(closed: true, manual: 60)
+        check(s.menuRemote == "가상 화면 유지 중" && s.remoteTitle == s.menuRemote)
+        s.remoteDisplay = .asleep
+        check(s.menuRemote == "가상 화면 절전 중" && s.remoteDetail?.contains("깨우지") == true)
+        s.remoteDisplay = .ready
+        check(s.remoteTitle == "가상 화면 연결됨" && s.menuRemote == s.remoteTitle)
+        s.remoteDisplay = .otherDisplay
+        s.virtualName = "Sill Desktop"
+        check(s.remoteTitle == "Sill Desktop" && s.menuRemote == "가상 화면 사용 중")
+        s.remoteEnabled = false
+        check(s.menuRemote == nil && s.remoteTitle == "가상 화면 꺼짐")
     }
 
     private static func checkPresentation() {
@@ -465,7 +533,7 @@ enum SettingsTests {
         unknown.lidSensorReady = false
         check(unknown.header.style == .attention)
         unknown.power.service = "wrong-owner"
-        check(!unknown.canStart && unknown.powerButton == "서비스 복구…")
+        check(!unknown.canStart && unknown.powerButton == "다시 설정하기")
         let protected = sample(closed: true, ac: true)
         check(protected.powerTitle == "이동하며 작업 중")
         let idle = sample(tools: [])
@@ -1005,6 +1073,11 @@ enum SettingsTests {
         s.power.service = "missing"
         model.refresh()
         capture(WelcomeView(model: model, selected: []), "first-install")
+        let firstRunPower = s.power
+        s.power = externalTimer().power
+        model.refresh()
+        capture(WelcomeView(model: model, selected: []), "first-existing")
+        s.power = firstRunPower
         s.power.service = "idle"
         model.showWelcome = false
         model.beginGuide(.review)
@@ -1094,6 +1167,18 @@ enum SettingsTests {
         }
         model.page = .power
         let idlePower = s.power
+        let originalRemote = s
+        s = sample(closed: true, manual: 3600)
+        s.resolution = "1600 × 1000"
+        s.remoteStatus = L("1600 × 1000 · Screen locked")
+        model.page = .remote
+        for mode in [RemoteDisplayState.keepingAwake, .asleep, .ready] {
+            s.remoteDisplay = mode
+            model.refresh()
+            capture(SettingsContent(model: model), "settings-remote-\(mode)", size: SettingsWindow.defaultSize)
+        }
+        model.page = .power
+        s = originalRemote
         s.power = sample().power
         model.refresh()
         capture(SettingsContent(model: model), "settings-power-task", size: SettingsWindow.defaultSize)
@@ -1172,6 +1257,9 @@ enum SettingsTests {
         var unlimited = fresh
         unlimited.power = sample(tools: [], manual: -1).power
         let cases: [(String, SettingsState)] = [
+            ("other", externalTimer()), ("other-light", externalTimer()),
+            ("repair", sample(tools: [], service: "stale")),
+            ("repair-timer", sample(manual: 3600, service: "stopped")),
             ("fresh-unlimited", unlimited), ("expiring", expiring),
             ("unprotected", sample(closed: true, service: "idle")),
             ("detecting", detecting), ("fresh", fresh), ("countdown", countdown), ("paused", paused),

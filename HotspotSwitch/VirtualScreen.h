@@ -14,7 +14,5 @@ NS_ASSUME_NONNULL_BEGIN
 @interface HSRemoteLight : NSObject
 + (BOOL)isVirtual:(uint32_t)screenID;
 - (BOOL)keepLit:(BOOL)on;
-- (BOOL)wakeOnce;
-- (void)endPulse;
 @end
 NS_ASSUME_NONNULL_END

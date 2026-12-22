@@ -67,6 +67,9 @@ struct SleepTimer {
     var switchMode: ManualMode { isOn ? .stop : .timed(60) }
     var title: String { L("Prevent sleep") }
     static var displayHint: String { L("Display sleep and screen saver follow Mac settings.") }
+    var remainingLabel: String {
+        seconds < 0 ? L("Unlimited timer") : L("Timer · {0} min left", "\((seconds + 59) / 60)")
+    }
     var subtitle: String {
         if let clock { return L("{0} left", clock) }
         return isOn ? L("Until stopped") : L("Switch on for 1 hour")
@@ -83,7 +86,7 @@ struct SleepTimer {
 }
 
 struct PowerHeader {
-    enum Style { case ready, active, timer, grace, paused, safety, attention, pending }
+    enum Style { case ready, active, timer, grace, paused, safety, attention, pending, external }
     let style: Style
     let title: String
     let detail: String
@@ -295,6 +298,7 @@ struct SettingsState: Equatable {
     var accessibility = false
     var remoteEnabled = true
     var remoteStatus = ""
+    var remoteDisplay: RemoteDisplayState = .standby
     var virtualName: String?
     var resolution: String?
     var currentLink: Link = .unavailable
@@ -340,6 +344,11 @@ struct SettingsState: Equatable {
         if busy { return PowerHeader(.pending, L("Checking settings"), L("Confirming your changes.")) }
         if power.hook == .changed { return PowerHeader(.attention, L("Check integrations"), power.status) }
         if power.service == "missing" { return PowerHeader(.attention, L("Set up power service"), power.status) }
+        if offersRepair {
+            return PowerHeader(.attention, L("Can’t start Keep Awake"), canRepair
+                ? L("Set up Keep Awake again.")
+                : L("Open the lid and try again after your tasks and Keep Awake sessions end."))
+        }
         if power.hook == .original { return PowerHeader(.attention, L("Switch power service"), power.status) }
         if power.paused { return PowerHeader(.paused, L("Keep Awake paused"), L("Resume in “{0}” settings.", SettingsPage.power.name)) }
 
@@ -373,11 +382,16 @@ struct SettingsState: Equatable {
 
         switch power.service {
         case "idle", "expired":
-            if power.disabled == true {
-                return PowerHeader(.attention, L("Check sleep settings"), L("Another setting is keeping this Mac awake."))
-            }
             guard power.lidClosed != nil, power.disabled != nil else {
                 return PowerHeader(.attention, L("Check power status"), L("Lid and sleep status are unavailable."))
+            }
+            if power.disabled == true {
+                // The helper publishes its status separately from the Mac sleep setting.
+                // Do not attribute a pending request to another app.
+                if timerSet || (power.lidClosed == true && power.working) {
+                    return PowerHeader(.pending, L("Checking Keep Awake"), L("Checking your Mac’s sleep settings."))
+                }
+                return PowerHeader(.external, L("Keeping Mac awake"), L("Sleep prevention is already on for this Mac."))
             }
             if timerSet {
                 return PowerHeader(.pending, L("Preparing Keep Awake"), L("Checking the timer."))
@@ -398,7 +412,9 @@ struct SettingsState: Equatable {
             if power.active > 0 { return PowerHeader(.ready, L("Ready to go"), L("Your tasks can continue with the lid closed.")) }
             return uncertainTasks ?? PowerHeader(.ready, L("Ready to go"), L("No active tasks. Your Mac can sleep."))
         case "arming": return PowerHeader(.pending, L("Preparing Keep Awake"), power.status)
-        case "preexisting": return PowerHeader(.attention, L("Check sleep settings"), power.status)
+        case "preexisting":
+            return power.disabled == true ? PowerHeader(.external, L("Keeping Mac awake"), power.status)
+                : PowerHeader(.attention, L("Check power status"), power.status)
         default: return PowerHeader(.attention, L("Check power status"), power.status)
         }
     }
@@ -471,7 +487,7 @@ struct SettingsState: Equatable {
         // A live service can still be idle, starting up or out of sync with
         // the actual sleep setting. Never contradict the power warning.
         switch header.style {
-        case .attention, .pending, .safety: return false
+        case .attention, .pending, .safety, .external: return false
         case .ready, .active, .timer, .grace, .paused:
             return !power.protectionPaused && lidSensorReady &&
                 !(power.canProtectIdleTask && power.idleSleepPrevented == false) &&
@@ -501,9 +517,16 @@ struct SettingsState: Equatable {
         let connected = guideTools.map(\.name).joined(separator: " · ")
         return connected + " · " + L("Waiting for tasks")
     }
+    var offersRepair: Bool {
+        power.hook != .changed && (power.needsRepair || power.service == "error")
+    }
+    var canRepair: Bool {
+        offersRepair && !busy && !installing && !savingPhone && power.canMaintain
+    }
     var powerButton: String? {
         if busy || installing { return nil }
-        if power.needsRepair { return L("Repair service…") }
+        if offersRepair { return L("Repair service…") }
+        if header.style == .external { return nil }
         if power.hook == .integrated && power.service != "missing" { return power.paused ? L("Resume") : L("Pause…") }
         return power.action
     }
@@ -557,11 +580,28 @@ struct SettingsState: Equatable {
     }
     var remoteTitle: String {
         if !remoteEnabled { return L("Virtual display off") }
-        if let name = virtualName { return name }
-        return power.lidClosed == false ? L("Virtual display on standby") : L("Check display status")
+        switch remoteDisplay {
+        case .standby: return L("Virtual display on standby")
+        case .preparing: return L("Connecting virtual display")
+        case .keepingAwake: return L("Keeping virtual display awake")
+        case .ready: return L("Virtual display connected")
+        case .asleep: return L("Virtual display asleep")
+        case .unavailable: return L("Check display status")
+        case .otherDisplay: return virtualName ?? L("Using the connected display")
+        }
+    }
+    var remoteDetail: String? {
+        guard remoteEnabled else { return L("This app won’t create a virtual display.") }
+        if remoteDisplay == .asleep { return L("The app won’t wake the display automatically.") }
+        if remoteDisplay == .ready { return L("The virtual display can sleep when idle.") }
+        return remoteStatus.isEmpty || remoteTitle == remoteStatus ? nil : remoteStatus
     }
     var menuRemote: String? {
-        guard remoteEnabled, power.lidClosed == true, virtualName != nil else { return nil }
-        return L("Virtual display active")
+        guard remoteEnabled, power.lidClosed == true else { return nil }
+        switch remoteDisplay {
+        case .keepingAwake, .asleep, .ready: return remoteTitle
+        case .otherDisplay: return virtualName == nil ? nil : L("Virtual display active")
+        case .standby, .preparing, .unavailable: return nil
+        }
     }
 }

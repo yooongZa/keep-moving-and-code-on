@@ -32,7 +32,7 @@ Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awak
 **Release 3.4** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
 1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
-2. If macOS asks for administrator approval, confirm in the installer. The app includes a background power service shared by all accounts on this Mac. It temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
+2. If macOS asks for administrator approval, confirm in the installer. The app includes a Keep Awake helper shared by all accounts on this Mac. It accepts requests from the active user, temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
 3. Open the app from Applications and click **Get Started**. Turn on **Prevent sleep** at the top of the menu or choose a duration. You can connect coding tools and an iPhone hotspot later.
 
 ### Optional features
@@ -59,12 +59,12 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
    /bin/zsh HotspotSwitch/build.sh --portable
    ```
 
-   The script runs tests, downloads versioned build inputs, checks their SHA-256 digests and builds a locally signed app with its own Python runtime. The build prints the app path. It does not install a system service.
+   The script runs tests, downloads versioned build inputs, checks their SHA-256 digests and builds a locally signed app with its own Python runtime. The build prints the app path. Install the Keep Awake helper in step 3.
 2. Move **KEEP MOVING AND CODE ON.app** to Applications before opening it. Keep this location stable because tools register absolute paths to the app. To move it later, disconnect the tools first.
-3. The welcome screen introduces the **Prevent sleep** switch at the top of the menu and **Automatic task detection**. Click **Get Started** to open the menu. If the service is missing, keep the lid open, choose **Install or Update Power Service…** and approve the macOS installer. The menu opens when the service is ready. The service temporarily changes sleep behavior for the Mac and accepts requests from the active login session. Your screen lock remains in effect.
+3. The welcome screen introduces the **Prevent sleep** switch and **Automatic task detection**. If the helper is missing, keep the lid open, choose **Install or Update Keep Awake Helper…** and approve the macOS installer. The menu opens automatically after installation. If the helper is already installed, click **Get Started**.
 4. Turn on the switch for one hour with the lid open or closed, or select 15 min, 30 min, 1 hr or 2 hr to start immediately. Choose **Custom…** to enter 1–1,440 minutes or **Unlimited** to run until stopped.
 5. Choosing a duration again starts that duration from now. To add time to the current deadline, choose **Extend** and select **+30 min** or **+1 hr**, up to 24 hours from now. Turning off the switch stops the current timer and leaves detected tasks protected.
-6. Try a one-minute timer on a ventilated desk. The service stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
+6. Try a one-minute timer on a ventilated desk. The helper stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
 
 Connecting or disconnecting the charger leaves the manual timer’s end time unchanged. When the timer ends, your Mac can sleep even while plugged in if no tasks or post-task delay remain.
 
@@ -74,11 +74,18 @@ To leave time for a remote connection after unplugging, turn on **Stay awake aft
 
 The next time you unplug, the timer starts even without a coding tool, provided no task, manual timer or post-task delay is active and protection is not paused. Reconnecting power ends this timer. If a task starts or you set a manual timer, that protection takes over.
 
-To use **Automatic task detection**, connect a tool from the menu and verify detection. While the app is running, it prevents idle system sleep during detected tasks with the lid open. With the lid closed, the power service keeps your Mac awake. Work continues when the display turns off, the screen saver starts or the screen locks.
+To use **Automatic task detection**, connect a tool from the menu and verify detection. While the app is running, it prevents idle system sleep during detected tasks with the lid open. With the lid closed, the helper keeps your Mac awake. Work continues when the display turns off, the screen saver starts or the screen locks.
 
 When the last task ends with the lid open, automatic protection ends immediately. With the lid closed, it continues for the delay you set, 20 minutes by default. Choose **No delay** for zero minutes. Your Mac may stay awake if the switch is on or another condition still applies.
 
 Set up **iPhone hotspot** only if needed. Open **Settings → Version → Show Guide Again** for the four-step guide.
+
+### Keep Awake and remote displays in the development build
+
+These changes are not included in release 3.4.
+
+- If another setting already prevents sleep, the menu shows **Keeping Mac awake**. **Stop timer** leaves other settings and automatic task detection in place. If Keep Awake fails to start and you see **Set Up Again**, click it and follow the instructions.
+- Enable the virtual display in **Settings → Remote display** to use it when the lid is closed and no other display is available. The app prevents its own virtual display from sleeping only while it keeps your Mac awake for a task, timer or post-task delay. It never wakes a sleeping display. If you turned the option off, it stays off after an update.
 
 ## Verify task detection
 
@@ -129,10 +136,10 @@ If your 3.0 installation has no update feed, run the signed installer for the ne
 
 Routine updates preserve settings, registered commands and verification results for unchanged hooks. On relaunch the app checks which saved tasks and timers are still active. Review Codex commands again if they change or you revoke approval. The app never changes your approvals.
 
-Open the lid, finish active tasks and stop all timers. In **Settings**, open the **Version** menu at the bottom. Install a service update when offered. To uninstall, choose **Remove Integrations and Service** before deleting the app.
+Open the lid, finish active tasks and stop all timers. In **Settings**, open the **Version** menu at the bottom. Install any available helper update. Before deleting the app, remove the integrations and the helper. In the development build, choose **Remove Integrations and Keep Awake Helper…**.
 
 Official builds with an update feed use Sparkle to check for signed updates and ask before installing. Checks are deferred during task recovery, tasks, timers, the post-task delay and while the lid is closed. Local builds have no feed configured.
 
-The app clears this account’s task integrations, saved hotspot and login item. Complete the administrator prompt to remove the power service for **all users** of this Mac. On a shared Mac, disconnect other users’ tool integrations in their accounts first. If a modified hook blocks removal, review that setting and its backup. After the installer finishes, quit the app, move it to the Trash and disable any iPhone automation in Shortcuts.
+The app clears this account’s task integrations, saved hotspot and login item. Complete the administrator prompt to remove the Keep Awake helper for **all users** of this Mac. On a shared Mac, disconnect other users’ tool integrations in their accounts first. If a modified hook blocks removal, review that setting and its backup. After the installer finishes, quit the app, move it to the Trash and disable any iPhone automation in Shortcuts.
 
 [Local data and backups](SECURITY.md) · [MIT license](LICENSE) · [Branding](BRANDING.md) · [Dependencies](THIRD_PARTY_NOTICES.md)

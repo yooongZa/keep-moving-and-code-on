@@ -63,7 +63,6 @@
 
 @implementation HSRemoteLight {
     IOPMAssertionID _light;
-    IOPMAssertionID _pulse;
 }
 + (BOOL)isVirtual:(uint32_t)screenID {
     typedef CFDictionaryRef (*Metadata)(CGDirectDisplayID);
@@ -80,19 +79,9 @@
     }
     if (!on || _light) return YES;
     return IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
-        CFSTR("KEEP MOVING AND CODE ON Remote - locked display"), &_light) == kIOReturnSuccess;
-}
-- (BOOL)wakeOnce {
-    if (_pulse) return YES;
-    return IOPMAssertionDeclareUserActivity(CFSTR("KEEP MOVING AND CODE ON Remote - display ready"),
-        kIOPMUserActiveLocal, &_pulse) == kIOReturnSuccess;
-}
-- (void)endPulse {
-    if (_pulse) IOPMAssertionRelease(_pulse);
-    _pulse = 0;
+        CFSTR("KEEP MOVING AND CODE ON Remote - virtual display"), &_light) == kIOReturnSuccess;
 }
 - (void)dealloc {
-    [self endPulse];
     [self keepLit:NO];
 }
 @end

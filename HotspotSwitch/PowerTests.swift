@@ -117,9 +117,9 @@ struct PowerTests {
         test(PowerSnapshot.remaining(-1, now: 100) == -1)
         var manual = state(.integrated, "active", disabled: true)
         manual.manualSeconds = -1
-        test(manual.working && manual.protectedWork && manual.manualSummary == "직접 끌 때까지")
+        test(manual.working && manual.protectedWork)
         manual.manualSeconds = 61
-        test(manual.working && manual.manualSummary == "2분 남음")
+        test(manual.working && manual.protectedWork)
         var pausedManual = state(paused: true)
         pausedManual.manualSeconds = -1
         test(!pausedManual.working && !pausedManual.protectedWork)

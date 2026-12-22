@@ -260,12 +260,6 @@ struct PowerSnapshot: Equatable {
         guard until.isFinite, until > now else { return 0 }
         return Int(min(ceil(until - now), 86400))
     }
-    var manualSummary: String? {
-        if manualSeconds == -1 { return L("Until stopped") }
-        guard manualSeconds > 0 else { return nil }
-        let minutes = (manualSeconds + 59) / 60
-        return L("{0} min left", "\(minutes)")
-    }
     var needsRepair: Bool {
         ["stale", "stopped", "wrong-owner", "service-mismatch"].contains(service)
     }
@@ -309,7 +303,8 @@ struct PowerSnapshot: Equatable {
         case "wrong-owner": return L("The power service isn’t ready for this account.")
         case "service-mismatch": return L("Update the power service.")
         case "no-console-owner": return L("Waiting for login")
-        case "preexisting": return L("Another setting is keeping this Mac awake.")
+        case "preexisting": return disabled == true ? L("Another setting is keeping this Mac awake.")
+            : L("Couldn’t confirm that Keep Awake is active.")
         case "active" where disabled == true: return L("Keeping this Mac awake with the lid closed")
         case "battery-unknown": return L("Keep Awake stopped because battery status is unavailable.")
         case "idle" where lidClosed == false && manualSeconds == 0 && unplugSeconds == 0:

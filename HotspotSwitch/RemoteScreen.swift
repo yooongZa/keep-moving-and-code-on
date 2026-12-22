@@ -12,8 +12,8 @@ final class RemoteScreen: NSObject {
     private var timer: Timer?
     private var plan = RemoteScreenPlan()
     private var suspend = false
-    private var pulseUntil: TimeInterval = 0
     private var log: ((String) -> Void)?
+    private(set) var displayState: RemoteDisplayState = .standby
     private(set) var status = ""
     var enabled: Bool { !UserDefaults.standard.bool(forKey: Self.disabledKey) }
 
@@ -34,8 +34,10 @@ final class RemoteScreen: NSObject {
         timer?.invalidate()
         timer = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        releaseLight()
+        _ = light.keepLit(false)
         screen = nil
+        displayState = .standby
+        status = ""
     }
     func toggle() {
         UserDefaults.standard.set(enabled, forKey: Self.disabledKey)
@@ -43,11 +45,6 @@ final class RemoteScreen: NSObject {
     }
     @objc private func sleep() { suspend = true; poll() }
     @objc private func wake() { suspend = false; poll() }
-
-    private func releaseLight() {
-        light.endPulse()
-        _ = light.keepLit(false)
-    }
 
     private static func diskCompatible() -> Bool {
         // Read the running app's capability, not a version number or a different build in Finder.
@@ -100,12 +97,14 @@ final class RemoteScreen: NSObject {
             return s
         }
         for id in ids.prefix(Int(count)) {
-            let active = CGDisplayIsActive(id) != 0 && CGDisplayIsAsleep(id) == 0
+            let active = CGDisplayIsActive(id) != 0
+            let asleep = CGDisplayIsAsleep(id) != 0
             if id == s.ownedID {
                 s.visible = true
                 s.main = CGMainDisplayID() == id
-                s.awake = active
-            } else if RemoteScreenPlan.occupied(builtIn: CGDisplayIsBuiltin(id) != 0, active: active,
+                s.active = active
+                s.asleep = asleep
+            } else if RemoteScreenPlan.occupied(builtIn: CGDisplayIsBuiltin(id) != 0, active: active && !asleep,
                                                  vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id)) {
                 // Leave other displays, including another app's virtual desktop, alone.
                 s.otherDisplay = true
@@ -118,8 +117,9 @@ final class RemoteScreen: NSObject {
         }
         return s
     }
-    private func setStatus(_ value: String) {
-        if status == value { return }
+    private func setStatus(_ state: RemoteDisplayState, _ value: String) {
+        if displayState == state && status == value { return }
+        displayState = state
         status = value
         log?("remoteScreen=" + value)
     }
@@ -127,37 +127,35 @@ final class RemoteScreen: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         let input = sample()
         switch plan.next(input, now: now) {
-        case .release(let reason):
-            releaseLight()
+        case .release(let state, let reason):
+            _ = light.keepLit(false)
             screen = nil
-            setStatus(reason)
+            setStatus(state, reason)
         case .settle:
-            releaseLight()
-            setStatus(L("Checking display connection"))
+            _ = light.keepLit(false)
+            setStatus(.preparing, L("Checking display connection"))
         case .create:
             guard screen == nil else { return }
             // Read the full topology once more in case another app supplied a screen.
             guard case .create = plan.next(sample(), now: now) else { return }
             guard let created = HSVirtualScreen.make() else {
                 plan.failed(at: now)
-                setStatus(L("Couldn’t create the virtual display."))
+                setStatus(.unavailable, L("Couldn’t create the virtual display."))
                 return
             }
             screen = created
-            setStatus(L("Connecting virtual display"))
-        case let .hold(lit, wake):
-            guard screen != nil else { releaseLight(); return }
-            if now >= pulseUntil || !lit { light.endPulse() }
-            let ok = light.keepLit(lit)
-            if wake {
-                pulseUntil = now + 4
-                if !light.wakeOnce() { setStatus(L("Couldn’t wake the virtual display.")); return }
+            setStatus(.preparing, L("Connecting virtual display"))
+        case .hold(let state):
+            guard light.keepLit(state == .keepingAwake) else {
+                setStatus(.unavailable, L("Couldn’t keep the virtual display awake"))
+                return
             }
-            if !input.displaysKnown || !input.visible { setStatus(L("Checking the virtual display")) }
-            else if !ok { setStatus(L("Couldn’t keep the virtual display awake")) }
-            else if !input.main { setStatus(L("Virtual display connected · Waiting to switch")) }
-            else if !input.awake { setStatus(L("Virtual display asleep")) }
-            else { setStatus(lit ? L("1600 × 1000 · Screen locked") : L("1600 × 1000 · Ready for remote access")) }
+            if state == .asleep { setStatus(state, L("Virtual display asleep")) }
+            else if state == .preparing {
+                setStatus(state, input.visible && !input.main ? L("Virtual display connected · Waiting to switch")
+                                                            : L("Checking the virtual display"))
+            }
+            else { setStatus(state, input.locked ? L("1600 × 1000 · Screen locked") : L("1600 × 1000 · Ready for remote access")) }
         }
     }
 }

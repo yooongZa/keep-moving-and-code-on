@@ -116,6 +116,12 @@ final class SettingsModel: ObservableObject {
         page = target
     }
 
+    func retryKeepAwake() {
+        refresh()
+        guard state.canRepair else { return }
+        perform(.updateService)
+    }
+
     func perform(_ action: SettingsAction) {
         if case .manual = action, state.busy || changingTimer { return }
         handle(action)
@@ -305,17 +311,23 @@ private struct SleepControls: View {
                     HStack(spacing: 10) {
                         PowerSummary(header: s.header)
                         Spacer(minLength: 0)
-                        if let button = s.powerButton {
+                        if let button = s.powerButton, !s.offersRepair {
                             Button(button) { model.perform(.power) }
                         } else if s.busy || s.installing {
                             ProgressView().controlSize(.small)
                         }
                     }
                 }
+                if s.offersRepair, let button = s.powerButton {
+                    Button(button) { model.retryKeepAwake() }
+                        .disabled(!s.canRepair)
+                        .accessibilityIdentifier("repair-keep-awake")
+                }
             }
             if s.hasInactiveTimer {
                 HStack {
-                    Text(s.power.manualSummary ?? s.timer.subtitle).font(.callout).foregroundStyle(.secondary)
+                    Text(s.timer.remainingLabel).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button(L("Stop timer")) { model.perform(.manual(.stop)) }
                         .disabled(!s.allowsManual(.stop))
@@ -334,7 +346,7 @@ private struct SleepControls: View {
             if let open {
                 if s.power.paused && s.canConfigure && s.power.serviceReady {
                     Button(L("Resume Keep Awake")) { model.perform(.power) }
-                } else if !s.canStart && !s.timerSet && !s.busy && !s.installing && s.header.style == .attention {
+                } else if !s.canStart && !s.timerSet && !s.busy && !s.installing && !s.offersRepair && s.header.style == .attention {
                     Button(L("Open {0} settings", SettingsPage.power.name)) { open(.power) }
                 }
             }
@@ -356,7 +368,7 @@ private struct SleepControls: View {
         switch s.header.style {
         case .ready, .active, .grace, .timer: return false
         case .paused: return s.power.paused
-        case .attention, .pending, .safety: return true
+        case .attention, .pending, .safety, .external: return true
         }
     }
 }
@@ -405,8 +417,10 @@ struct KeepAwakeControls: View {
     // A usable fallback switch stays in place when automatic protection fails.
     private func warningLabel(_ header: PowerHeader) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: header.style == .pending ? "clock" : "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange).accessibilityHidden(true)
+            Image(systemName: header.style == .external ? "info.circle" :
+                    header.style == .pending ? "clock" : "exclamationmark.triangle.fill")
+                .foregroundStyle(header.style == .external || header.style == .pending ? Color.blue : .orange)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(header.title).fontWeight(.semibold).foregroundStyle(.primary)
                 Text(header.detail)
@@ -559,14 +573,14 @@ private struct PowerSummary: View {
     let header: PowerHeader
     private var badge: (name: String, color: Color) {
         switch header.style {
-        case .ready: return ("laptopcomputer", .blue)
+        case .ready, .external: return ("laptopcomputer", .blue)
         case .active: return ("bolt.fill", .green)
         case .grace: return ("clock", .orange)
         case .timer: return ("timer", .purple)
         case .paused: return ("pause.fill", .gray)
         case .pending: return ("clock", .blue)
         case .attention: return ("exclamationmark.triangle", .orange)
-        case .safety: return ("exclamationmark.triangle", .red)
+        case .safety: return ("exclamationmark.triangle", .orange)
         }
     }
     var body: some View {
@@ -844,6 +858,7 @@ struct SettingsContent: View {
             if s.power.hook == .integrated && !s.power.paused && s.power.service != "missing" {
                 Menu {
                     Button(L("Pause all protection…")) { model.perform(.power) }
+                        .disabled(s.offersRepair)
                     if s.canFinish {
                         Button(L("Mark tasks as finished…")) { model.perform(.finish) }
                     }
@@ -1037,14 +1052,17 @@ struct SettingsContent: View {
     }
 
     @ViewBuilder private var remote: some View {
-        summary(s.remoteTitle, detail: s.remoteStatus, icon: SettingsPage.remote.symbol,
+        summary(s.remoteTitle, detail: s.remoteDetail, icon: SettingsPage.remote.symbol,
                 color: s.remoteEnabled ? .indigo : .secondary) { EmptyView() }
         group(L("Virtual display")) {
-            setting(L("Prepare a display when the lid closes"), on: s.remoteEnabled, action: SettingsAction.remote)
+            setting(L("Keep a virtual display awake with the lid closed"),
+                    hint: L("Keep the display on for remote access while Keep Awake is active."),
+                    on: s.remoteEnabled, action: SettingsAction.remote)
+                .accessibilityIdentifier("remote-display-enabled")
             Divider().padding(.leading, 14)
             detail("display", s.resolution == nil ? L("Default resolution") : L("Resolution"), s.resolution ?? "1600 × 1000")
         }
-        Text(L("An existing virtual display takes priority."))
+        Text(L("An external monitor or another app’s virtual display takes priority."))
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         group(L("Screen lock")) {
             detail("lock", L("Lock delay and password"), L("Use macOS settings"))
