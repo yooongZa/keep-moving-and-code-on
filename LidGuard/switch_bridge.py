@@ -34,7 +34,14 @@ def require(cond, message):
         raise RuntimeError(message)
 
 
-def check_service():
+def check_power_state(status, data, *, manual_timer):
+    require(data.get('owner') == '1', 'No active console owner')
+    # Only manual timer commands can coexist with an externally owned hold.
+    external = manual_timer and status == 'preexisting' and data.get('SleepDisabled') == '1'
+    require(status in ('idle', 'active', 'expired') or external, 'Service not ready: ' + status)
+
+
+def check_service(*, manual_timer=False):
     for path in [HELPER, SYSTEM_PLIST, bridge.SERVICE, bridge.SERVICE/'status']:
         require(path.exists() and not path.is_symlink() and path.stat().st_uid == 0
                 and path.stat().st_mode & 0o022 == 0, 'Missing or untrusted service file: ' + str(path))
@@ -44,8 +51,7 @@ def check_service():
     if legacy.is_file():
         expected.update(legacy.read_text().split())
     require(hashlib.sha256(HELPER.read_bytes()).hexdigest() in expected, 'Installed helper differs')
-    require(bridge.service_status() in ('idle', 'active', 'expired'), 'Service not ready: ' + bridge.service_status())
-    require(machine().get('owner') == '1', 'No active console owner')
+    check_power_state(bridge.service_status(), machine(), manual_timer=manual_timer)
     require(bridge.valid_request((bridge.SERVICE/'request').lstat()), 'Inactive console user')
 
 
@@ -445,7 +451,7 @@ def run(action):
           or action in ('pause', 'resume', 'restore-manual', 'sync-lid')):
         if action == 'resume' or (action.startswith(('manual-', 'unplug-'))
                                   and action not in ('manual-stop', 'unplug-stop')):
-            check_service()
+            check_service(manual_timer=action.startswith('manual-'))
         subprocess.run([PY, '-IB', str(NEW), action], check=True, timeout=8)
     elif action == 'rollback':
         require(Path('/Applications/Amphetamine.app').exists(), 'Restore Amphetamine.app first')

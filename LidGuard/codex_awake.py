@@ -329,6 +329,11 @@ def update(state, now, event=None, pid=None, provider='codex', *, closed=_READ_L
     if unplug and (unplug <= now or state.get('paused') or active or manual
                    or state.get('until', 0) > now or external_power() is True):
         state['unplugUntil'] = unplug = 0
+    # Start times are optional display metadata, never inputs to a lease.
+    if manual <= 0:
+        state.pop('manualStartedAt', None)
+    if not unplug:
+        state.pop('unplugStartedAt', None)
     # A timed manual request can expire while an open-lid job remains active.
     # Wake at the first deadline even when another item keeps the worker alive.
     timers = [t - now for t in (state.get('until', 0), manual, unplug) if t > now]
@@ -553,7 +558,7 @@ def control(command):
                         or manual == -1 or manual > now or state.get('unplugUntil', 0) > now
                         or external_power() is not False):
                     return True
-                state['unplugUntil'] = now + int(value) * 60
+                state.update(unplugStartedAt=now, unplugUntil=now + int(value) * 60)
             else:
                 raise ValueError('Expected 10, 20, 30 minutes or stop')
         elif action == 'manual':
@@ -562,6 +567,8 @@ def control(command):
             elif value == 'extend':
                 until = state.get('manualUntil', 0)
                 if until != -1:
+                    if until <= now:
+                        state['manualStartedAt'] = now
                     state['manualUntil'] = max(until, now + 3600)
             elif value in ('add-30', 'add-60'):
                 # Use the locked deadline, never rounded minutes from the menu.
@@ -572,7 +579,7 @@ def control(command):
             elif value == 'stop':
                 state['manualUntil'] = 0
             elif value.isascii() and value.isdecimal() and 1 <= int(value) <= 1440:
-                state['manualUntil'] = now + int(value) * 60
+                state.update(manualStartedAt=now, manualUntil=now + int(value) * 60)
             else:
                 raise ValueError('Expected 1-1440 minutes, unlimited or stop')
         elif action in ('enable', 'disable') and value in PROVIDER_EVENTS:

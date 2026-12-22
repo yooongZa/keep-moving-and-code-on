@@ -73,6 +73,7 @@ class WorkModes(unittest.TestCase):
             self.closed = False
             end = self.now + 60 * minutes
             self.assertTrue(guard.control(f'unplug-{minutes}'))
+            self.assertEqual(self.state()['unplugStartedAt'], self.now)
             self.assertEqual(self.state()['unplugUntil'], end)
             self.assertTrue(self.signals[-1][1])
             self.assertFalse(self.state().get('manualUntil'))
@@ -80,12 +81,14 @@ class WorkModes(unittest.TestCase):
             self.closed = True
             guard.control('sync-lid')
             guard.control('unplug-30')
+            self.assertEqual(self.state()['unplugStartedAt'], self.now - 9)
             self.assertEqual(self.state()['unplugUntil'], end)
             self.assertEqual(guard.update(self.state(), end - 1), 1)
             self.now = end
             guard.control('sync-lid')
             self.assertFalse(self.signals[-1][1])
             self.assertEqual(self.state()['unplugUntil'], 0)
+            self.assertNotIn('unplugStartedAt', self.state())
         for invalid in ('0', '15', '60', 'unlimited'):
             with self.assertRaises(ValueError):
                 guard.control('unplug-' + invalid)
@@ -112,6 +115,7 @@ class WorkModes(unittest.TestCase):
         self.signals.clear()
         guard.hook(event('UserPromptSubmit', 'one'))
         self.assertEqual(self.state()['unplugUntil'], 0)
+        self.assertNotIn('unplugStartedAt', self.state())
         guard.control('unplug-stop')  # A concurrent reconnect only ends this timer.
         self.assertEqual(len(self.state()['active']), 1)
         self.assertFalse(any(not on for _, on in self.signals))
@@ -127,6 +131,8 @@ class WorkModes(unittest.TestCase):
         self.ac = True
         guard.control('unplug-stop')
         self.assertEqual(self.state()['manualUntil'], self.now + 1800)
+        self.assertEqual(self.state()['manualStartedAt'], self.now)
+        self.assertNotIn('unplugStartedAt', self.state())
         self.assertEqual(self.state()['unplugUntil'], 0)
         self.assertTrue(all(on for _, on in self.signals))
 
@@ -138,9 +144,37 @@ class WorkModes(unittest.TestCase):
             self.ac = method == 'sync-lid'
             guard.control(method)
             self.assertEqual(self.state()['unplugUntil'], 0)
+            self.assertNotIn('unplugStartedAt', self.state())
             self.assertFalse(self.signals[-1][1])
             guard.control('resume')
             self.assertFalse(self.signals[-1][1])
+
+    def test_extend_starts_new_progress_only_without_a_live_timer(self):
+        self.now = 100.25
+        guard.control('manual-extend')
+        self.assertEqual(self.state()['manualStartedAt'], self.now)
+        self.now += 10
+        guard.control('manual-extend')
+        self.assertEqual(self.state()['manualStartedAt'], 100.25)
+        self.assertEqual(self.state()['manualUntil'], self.now + 3600)
+        self.now += 3600
+        guard.control('manual-extend')
+        self.assertEqual(self.state()['manualStartedAt'], self.now)
+        self.assertEqual(self.state()['manualUntil'], self.now + 3600)
+
+    def test_legacy_timers_do_not_get_invented_start_times(self):
+        with guard.locked() as state:
+            state['manualUntil'] = self.now + 300
+        for command in ('manual-extend', 'manual-add-30', 'manual-add-60'):
+            guard.control(command)
+            self.assertNotIn('manualStartedAt', self.state())
+        self.assertEqual(self.state()['manualUntil'], self.now + 9000)
+        guard.control('manual-stop')
+        with guard.locked() as state:
+            state['unplugUntil'] = self.now + 300
+        guard.control('sync-lid')
+        self.assertNotIn('unplugStartedAt', self.state())
+        self.assertEqual(self.state()['unplugUntil'], self.now + 300)
 
     def test_extension_never_shortens_manual_or_changes_task_deadline(self):
         guard.hook(event('UserPromptSubmit', 'task'))
@@ -163,6 +197,7 @@ class WorkModes(unittest.TestCase):
         self.now += 13
         guard.control('manual-add-60')
         self.assertEqual(self.state()['manualUntil'], 100.25 + 105 * 60)
+        self.assertEqual(self.state()['manualStartedAt'], 100.25)
         self.assertEqual(self.state()['active'], active)
 
     def test_reselecting_duration_replaces_only_the_manual_deadline(self):
@@ -174,6 +209,10 @@ class WorkModes(unittest.TestCase):
             self.now += 31
             guard.control('manual-' + value)
             self.assertEqual(self.state()['manualUntil'], -1 if seconds < 0 else self.now + seconds)
+            if seconds < 0:
+                self.assertNotIn('manualStartedAt', self.state())
+            else:
+                self.assertEqual(self.state()['manualStartedAt'], self.now)
             self.assertEqual(self.state()['active'], active)
             self.assertTrue(self.signals[-1][1])
             self.closed = not self.closed
@@ -181,6 +220,7 @@ class WorkModes(unittest.TestCase):
         guard.control('manual-stop')
         self.assertEqual(self.state()['active'], active)
         self.assertEqual(self.state()['manualUntil'], 0)
+        self.assertNotIn('manualStartedAt', self.state())
 
     def test_manual_timer_survives_lid_changes_then_expires_without_tasks(self):
         guard.control('manual-30')
@@ -194,6 +234,7 @@ class WorkModes(unittest.TestCase):
         self.now = deadline
         guard.control('sync-lid')
         self.assertEqual(self.state()['manualUntil'], 0)
+        self.assertNotIn('manualStartedAt', self.state())
         self.assertFalse(self.signals[-1][1])
 
     def test_add_time_caps_remaining_day_and_never_shortens(self):

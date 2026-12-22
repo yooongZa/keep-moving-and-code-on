@@ -14,6 +14,7 @@ final class SettingsModel: ObservableObject {
     var reviewingGuide: Bool { guideMode == .review }
     @Published var page: SettingsPage = .power { didSet { updateMonitoring() } }
     @Published private(set) var state: SettingsState
+    @Published private(set) var timerChoice: TimerChoice = .minutes(60)
     // Keep only the sleep controls on the last confirmed frame during a command.
     // The rest of the window and all action guards continue to use live state.
     private var timerPresentation: (confirmed: SettingsState, switchOn: Bool)?
@@ -120,6 +121,29 @@ final class SettingsModel: ObservableObject {
         refresh()
         guard state.canRepair else { return }
         perform(.updateService)
+    }
+
+    func selectDuration(_ choice: TimerChoice) {
+        guard !changingTimer, state.canChooseDuration else { return }
+        if case .minutes(let value) = choice, !(1...1440).contains(value) { return }
+        timerChoice = choice
+    }
+
+    func setTimer(_ enabled: Bool) {
+        guard !changingTimer else { return }
+        refresh()
+        guard enabled != state.timerSet else { return }
+        let mode: ManualMode
+        if !enabled {
+            mode = .stop
+        } else {
+            switch timerChoice {
+            case .minutes(let minutes): mode = state.preset(minutes)
+            case .unlimited: mode = .unlimited
+            }
+        }
+        guard state.allowsManual(mode) else { return }
+        perform(.manual(mode))
     }
 
     func perform(_ action: SettingsAction) {
@@ -297,7 +321,7 @@ private struct SleepControls: View {
 
     var body: some View {
         VStack(spacing: 13) {
-            if showsPowerStatus && !s.canStart {
+            if showsPowerStatus && !s.canStart && !(s.timerSet && s.header.style == .external) {
                 if let open {
                     Button { open(s.header.page) } label: {
                         PowerSummary(header: s.header)
@@ -324,24 +348,14 @@ private struct SleepControls: View {
                         .accessibilityIdentifier("repair-keep-awake")
                 }
             }
-            if s.hasInactiveTimer {
-                HStack {
-                    Text(s.timer.remainingLabel).font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(L("Stop timer")) { model.perform(.manual(.stop)) }
-                        .disabled(!s.allowsManual(.stop))
-                        .accessibilityIdentifier("manual-stop")
-                }
-            } else if s.canStart || s.timerSet {
+            if s.canStart || s.timerSet {
                 KeepAwakeControls(timer: model.displayedTimer, switchOn: switchBinding,
-                                  showManual: $showManual, canExtend: s.allowsManual(.add30),
-                                  warning: showsPowerStatus ? s.header : nil, open: open) { mode in
-                    showManual = false
-                    if case .timed(let minutes) = mode { model.perform(.manual(s.preset(minutes))) }
-                    else { model.perform(.manual(mode)) }
-                }
-                .disabled(!s.allowsManual(s.timer.switchMode))
+                                  showManual: $showManual, choice: model.timerChoice,
+                                  canExtend: s.allowsManual(.add60),
+                                  warning: showsPowerStatus && (s.canStart || s.header.style == .external) ? s.header : nil,
+                                  open: open, select: model.selectDuration,
+                                  extend: { model.perform(.manual($0)) })
+                    .disabled(s.timerSet ? !s.allowsManual(.stop) : !s.canStart)
             }
             if let open {
                 if s.power.paused && s.canConfigure && s.power.serviceReady {
@@ -358,7 +372,7 @@ private struct SleepControls: View {
         Binding(get: { model.switchOn }, set: { enabled in
             guard !model.changingTimer, enabled != s.timer.isOn else { return }
             showManual = false
-            model.perform(.manual(s.timer.switchMode))
+            model.setTimer(enabled)
         })
     }
 
@@ -377,55 +391,71 @@ struct KeepAwakeControls: View {
     let timer: SleepTimer
     @Binding var switchOn: Bool
     @Binding var showManual: Bool
+    let choice: TimerChoice
     let canExtend: Bool
     let warning: PowerHeader?
     let open: ((SettingsPage) -> Void)?
-    let choose: (ManualMode) -> Void
+    let select: (TimerChoice) -> Void
+    let extend: (ManualMode) -> Void
     @State private var draft = "60"
     @FocusState private var editingMinutes: Bool
     private var invalid: Bool { showManual && ManualMode.duration(draft) == nil }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             timerSwitch
-            if showManual { durationEditor } else { presets }
-            Group {
-                if let warning {
-                    if let open {
-                        Button { open(warning.page) } label: { warningLabel(warning) }
-                            .buttonStyle(.plain)
-                            .help(L("Open {0} settings", warning.page.name))
-                            .accessibilityIdentifier("power-summary")
-                    } else {
-                        warningLabel(warning)
-                    }
-                    if invalid { Text(L("Enter 1 to 1,440 minutes.")).foregroundStyle(.red) }
+            if timer.isOn {
+                if timer.seconds > 0 { runningControls }
+            } else if showManual {
+                durationEditor
+                if invalid {
+                    Text(L("Enter 1 to 1,440 minutes.")).font(.callout).foregroundStyle(.red)
+                }
+            } else {
+                presets
+            }
+            if let warning {
+                if warning.style == .external {
+                    Label(timer.isOn ? L("Your Mac will stay awake even if you stop the timer.")
+                                     : L("Another setting is keeping your Mac awake."),
+                          systemImage: "info.circle")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if let open {
+                    Button { open(warning.page) } label: { warningLabel(warning) }
+                        .buttonStyle(.plain)
+                        .help(L("Open {0} settings", warning.page.name))
+                        .accessibilityIdentifier("power-summary")
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(invalid ? L("Enter 1 to 1,440 minutes.") : timer.detail)
-                            .foregroundStyle(invalid ? Color.red : .secondary)
-                        Text(SleepTimer.displayHint)
-                    }
+                    warningLabel(warning)
                 }
             }
-            .font(.callout).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if open == nil || timer.afterUnplug {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(timer.detail)
+                    if open == nil { Text(SleepTimer.displayHint) }
+                }
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
-    // A usable fallback switch stays in place when automatic protection fails.
     private func warningLabel(_ header: PowerHeader) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: header.style == .external ? "info.circle" :
-                    header.style == .pending ? "clock" : "exclamationmark.triangle.fill")
-                .foregroundStyle(header.style == .external || header.style == .pending ? Color.blue : .orange)
+            Image(systemName: header.style == .pending ? "clock" : "exclamationmark.triangle.fill")
+                .foregroundStyle(header.style == .pending ? Color.blue : .orange)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(header.title).fontWeight(.semibold).foregroundStyle(.primary)
                 Text(header.detail)
             }
         }
+        .font(.callout).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var timerSwitch: some View {
@@ -436,58 +466,74 @@ struct KeepAwakeControls: View {
                 .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 11))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(timer.title).font(.system(size: 18, weight: .semibold))
-                HStack(spacing: 8) {
-                    Text(timer.subtitle)
-                        .font(.callout).monospacedDigit()
-                        .foregroundStyle(timer.isOn ? Color.accentColor : .secondary)
-                        .accessibilityLabel(timer.seconds > 0
-                            ? L("{0} min left", "\((timer.seconds + 59) / 60)") : timer.subtitle)
-                        .accessibilityIdentifier("timer-status")
-                    if timer.isOn && canExtend && !showManual { extendMenu }
-                }
-                .frame(minHeight: 18)
+                Text(timer.title).font(.system(size: 17.5, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(timer.isOn ? timer.subtitle : choice.subtitle)
+                    .font(.callout).monospacedDigit()
+                    .foregroundStyle(timer.isOn ? Color.accentColor : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 17, alignment: .leading)
+                    .accessibilityIdentifier("timer-status")
             }
             Spacer(minLength: 0)
             Toggle(timer.title, isOn: $switchOn)
                 .toggleStyle(.switch).labelsHidden().controlSize(.large)
-                .help(switchOn ? L("Stop timer") : L("Stay awake for one hour"))
+                .disabled(showManual && !timer.isOn)
+                .help(switchOn ? L("Stop timer") : L("Start timer"))
                 .accessibilityLabel(timer.title)
+                .accessibilityHint(Text(timer.isOn ? timer.subtitle : choice.subtitle))
                 .accessibilityIdentifier("timer-switch")
         }
     }
 
-    private var extendMenu: some View {
-        Menu(L("Extend")) {
-            if timer.seconds < 86400 - 1800 {
-                Button("+" + PowerHeader.duration(30)) { choose(.add30) }
-                    .accessibilityIdentifier("manual-add-30")
+    private var runningControls: some View {
+        VStack(spacing: 0) {
+            if let fraction = timer.fractionRemaining {
+                ProgressView(value: fraction)
+                    .progressViewStyle(.linear)
+                    .tint(.accentColor)
+                    .controlSize(.small)
+                    .frame(height: canExtend ? 33 : 8)
+                    .accessibilityLabel(L("Keep Awake timer"))
+                    .accessibilityValue(timer.subtitle)
+                    .accessibilityIdentifier("timer-progress")
             }
-            let label = timer.seconds > 86400 - 3600 ? L("Extend to 24 hr") : "+" + PowerHeader.duration(60)
-            Button(label) { choose(.add60) }
-                .accessibilityIdentifier("manual-add-60")
+            if canExtend {
+                HStack(spacing: 7) {
+                    if timer.seconds < 86400 - 1800 {
+                        timerButton(L("Extend by {0}", PowerHeader.duration(30)), "manual-add-30", icon: "plus") {
+                            extend(.add30)
+                        }
+                    }
+                    let label = timer.seconds > 86400 - 3600 ? L("Extend to 24 hr") : L("Extend by {0}", PowerHeader.duration(60))
+                    timerButton(label, "manual-add-60", icon: "plus") { extend(.add60) }
+                }
+                .padding(.top, timer.fractionRemaining == nil ? 0 : 8)
+            }
         }
-        .menuStyle(.borderlessButton).controlSize(.small).fixedSize()
-        .accessibilityIdentifier("timer-extend")
     }
 
     private var presets: some View {
         VStack(spacing: 8) {
             HStack(spacing: 7) {
-                ForEach([15, 30, 60, 120], id: \.self) { minutes in
-                    timerButton(PowerHeader.duration(minutes), "manual-\(minutes)") {
-                        choose(.timed(minutes))
+                ForEach(TimerChoice.presets, id: \.self) { minutes in
+                    timerButton(PowerHeader.duration(minutes), "manual-\(minutes)",
+                                selected: choice == .minutes(minutes)) {
+                        select(.minutes(minutes))
                     }
-                    .help(L("Set for {0} from now", PowerHeader.duration(minutes)))
+                    .help(L("Select {0}", PowerHeader.duration(minutes)))
                 }
             }
             HStack(spacing: 7) {
-                timerButton(L("Custom…"), "manual-open", icon: "slider.horizontal.3") {
-                    draft = "60"
+                timerButton(choice.custom == nil ? L("Custom…") : choice.label, "manual-open",
+                            icon: "slider.horizontal.3", selected: choice.custom != nil) {
+                    if case .minutes(let value) = choice { draft = String(value) } else { draft = "60" }
                     showManual = true
                 }
-                timerButton(L("Unlimited"), "manual-unlimited", icon: "infinity") { choose(.unlimited) }
-                    .help(L("Stay awake until you stop the timer."))
+                .help(L("Custom…"))
+                timerButton(L("Unlimited"), "manual-unlimited", icon: "infinity", selected: choice == .unlimited) {
+                    select(.unlimited)
+                }
             }
         }
     }
@@ -511,10 +557,11 @@ struct KeepAwakeControls: View {
             HStack(spacing: 7) {
                 timerButton(L("Cancel"), "manual-cancel") { showManual = false }
                     .keyboardShortcut(.cancelAction)
-                timerButton(timer.isOn ? L("Apply") : L("Start"), "manual-start") {
-                    if let mode = ManualMode.duration(draft) { choose(mode) }
+                timerButton(L("Select"), "manual-select", tint: .accentColor) {
+                    guard case .timed(let minutes) = ManualMode.duration(draft) else { return }
+                    select(.minutes(minutes))
+                    showManual = false
                 }
-                .foregroundStyle(Color.accentColor)
                 .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
                 .keyboardShortcut(.defaultAction)
                 .disabled(invalid)
@@ -533,18 +580,26 @@ struct KeepAwakeControls: View {
         .buttonStyle(.plain).accessibilityLabel(title).help(title)
     }
 
-    private func timerButton(_ title: String, _ id: String, icon: String? = nil,
-                             action: @escaping () -> Void) -> some View {
+    private func timerButton(_ title: String, _ id: String, icon: String? = nil, selected: Bool = false,
+                             tint: Color = .primary, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).accessibilityHidden(true) }
-                Text(title)
+                if selected {
+                    Image(systemName: "checkmark").fontWeight(.bold).accessibilityHidden(true)
+                } else if let icon {
+                    Image(systemName: icon).accessibilityHidden(true)
+                }
+                Text(title).lineLimit(1).minimumScaleFactor(0.85)
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 13, weight: selected ? .semibold : .medium))
+            .foregroundStyle(selected ? Color.white : tint)
+            .padding(.horizontal, 3)
             .frame(maxWidth: .infinity, minHeight: 33)
-            .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 9))
+            .background(selected ? Color.accentColor : Color.primary.opacity(0.065),
+                        in: RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(StatusButton())
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
 }
@@ -777,7 +832,7 @@ struct SettingsContent: View {
                     }
                     Button(L("Remove Integrations and Service…")) { model.perform(.remove) }
                 } label: {
-                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.5.2"))
+                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.6"))
                 }.menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel(L("Manage app and service"))
             }

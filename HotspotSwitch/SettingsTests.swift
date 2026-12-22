@@ -46,6 +46,7 @@ enum SettingsTests {
         try! checkApprovalMonitor()
         checkGuide()
         checkTimerMenu()
+        checkTimerSelection()
         checkTimerTransitions()
         checkPowerNotices()
         checkSettingsNavigation()
@@ -336,12 +337,91 @@ enum SettingsTests {
         check(s.header.page == .power)
     }
 
+    private static func checkTimerSelection() {
+        var live = sample(tools: [])
+        var sent = [SettingsAction]()
+        let model = SettingsModel(read: { live }, handle: { sent.append($0); live.busy = true })
+        check(model.timerChoice == .minutes(60) && !model.switchOn)
+        for value in [15, 30, 60, 120, 1, 1440, 75] {
+            model.selectDuration(.minutes(value))
+            check(model.timerChoice == .minutes(value) && sent.isEmpty && !model.switchOn)
+        }
+        model.selectDuration(.minutes(1441))
+        model.selectDuration(.minutes(0))
+        model.select(.detection)
+        model.select(.power)
+        model.refresh()
+        check(model.timerChoice.custom == 75 && model.timerChoice.label == "1시간 15분")
+        check(model.timerChoice.subtitle == "켜면 1시간 15분 동안 유지됩니다")
+        model.setTimer(true)
+        model.setTimer(true)
+        model.selectDuration(.unlimited)
+        check(sent == [.manual(.timed(75))] && model.timerChoice == .minutes(75))
+        live = sample(tools: [], manual: 2250)
+        live.power.timerDuration = 4500
+        model.refresh()
+        check(model.displayedTimer.fractionRemaining == 0.5 && model.switchOn)
+        model.selectDuration(.minutes(30))
+        check(model.timerChoice == .minutes(75))
+        model.setTimer(false)
+        check(sent.last == .manual(.stop))
+        live = sample(tools: [])
+        model.refresh()
+        check(!model.switchOn && model.timerChoice == .minutes(75))
+        model.selectDuration(.unlimited)
+        check(sent.count == 2 && !model.switchOn)
+        model.setTimer(true)
+        check(sent.last == .manual(.unlimited))
+        live = externalTimer()
+        live.power.manualSeconds = -1
+        model.refresh()
+        check(model.switchOn && model.displayedTimer.fractionRemaining == nil)
+        model.setTimer(false)
+        check(sent.last == .manual(.stop) && sent.count == 4)
+        live = externalTimer()
+        live.power.manualSeconds = 0
+        model.refresh()
+        check(model.timerChoice == .unlimited && !model.switchOn && model.state.canStart)
+        model.selectDuration(.minutes(30))
+        check(model.timerChoice == .minutes(30) && sent.count == 4)
+        model.setTimer(true)
+        check(sent.last == .manual(.timed(30)) && sent.count == 5)
+        live = sample()
+        live.power.nextExpiry = Date().timeIntervalSince1970 + 300
+        model.refresh()
+        model.selectDuration(.minutes(60))
+        check(sent.count == 5)
+        model.setTimer(true)
+        check(sent.last == .manual(.extend))
+        live = sample(tools: [])
+        model.refresh()
+        // A new automatic timer or a safety stop can arrive between selection and start.
+        live.power.unplugSeconds = 200
+        model.setTimer(true)
+        check(sent.count == 6 && model.displayedTimer.afterUnplug)
+        live = sample(service: "thermal")
+        model.setTimer(true)
+        check(sent.count == 6 && !model.switchOn)
+        live = sample(tools: [])
+        model.setTimer(true)
+        check(sent.last == .manual(.timed(60)))
+        let both: [String:Any] = ["manualStartedAt": 110.0, "manualUntil": 410.0,
+                                 "unplugStartedAt": 100.0, "unplugUntil": 700.0]
+        check(PowerSnapshot.duration(both, unplug: false, now: 250) == 300)
+        check(PowerSnapshot.duration(both, unplug: true, now: 250) == 600)
+        check(PowerSnapshot.duration(both, unplug: false, now: 109) == nil)
+        check(PowerSnapshot.duration(both, unplug: false, now: 410) == nil)
+        check(PowerSnapshot.duration(["manualUntil": 300.0], unplug: false, now: 250) == nil)
+        check(SleepTimer(seconds: 1, duration: 0).fractionRemaining == nil)
+        check(SleepTimer(seconds: 61, duration: 60).fractionRemaining == 1)
+    }
+
     private static func checkTimerMenu() {
         var idle = sample(tools: [])
         idle.hotspot = nil
-        check(idle.timer.title == "잠자기 방지" && idle.timer.switchMode == .timed(60))
+        check(idle.timer.title == "잠자기 방지 타이머" && !idle.timer.isOn)
         check(idle.timer.clock == nil && idle.detectionHint.contains("설정하면") && idle.detectionDetail.contains("Codex"))
-        check(idle.timer.subtitle == L("Switch on for 1 hour"))
+        check(idle.timer.subtitle == "켜면 1시간 동안 유지됩니다")
         check(SleepTimer.displayHint == "화면 꺼짐과 화면 보호기는 Mac의 설정에 따라 작동합니다.")
         check(sample().unplugHint == "잠자기 방지 중에는 새 타이머를 시작하지 않습니다.")
         for duration in [1, 15, 30, 60, 120, 1440] { check(idle.allowsManual(.timed(duration))) }
@@ -355,48 +435,49 @@ enum SettingsTests {
         unplugged.power.unplugSeconds = 550
         check(unplugged.timer.afterUnplug && unplugged.timer.clock == "00:09:10")
         check(unplugged.unplugHint != idle.unplugHint && unplugged.timer.detail.contains("전원"))
-        check(unplugged.header.style == .timer && unplugged.timer.switchMode == .stop)
-        check(unplugged.allowsManual(.stop) && unplugged.allowsManual(.timed(30)) && unplugged.allowsManual(.unlimited))
+        check(unplugged.header.style == .timer && unplugged.timer.isOn)
+        check(unplugged.allowsManual(.stop) && !unplugged.allowsManual(.timed(30)) && !unplugged.allowsManual(.unlimited))
         check(!unplugged.allowsManual(.add30) && !unplugged.allowsManual(.add60))
         check(!unplugged.power.canStartHotspotTrip)
         unplugged.power.manualSeconds = 3600
         check(!unplugged.timer.afterUnplug && unplugged.timer.clock == "01:00:00")
 
         var timed = sample(tools: [], manual: 2912)
-        check(!timed.hasInactiveTimer && timed.timer.switchMode == .stop && timed.timer.title == "잠자기 방지")
+        check(!timed.hasInactiveTimer && timed.timer.isOn && timed.timer.title == "잠자기 방지 타이머")
         check(timed.timer.clock == "00:48:32" && timed.allowsManual(.stop))
         check(timed.allowsManual(.add30) && timed.allowsManual(.add60))
-        check(timed.timer.subtitle == "00:48:32 남음" && timed.canChooseDuration)
-        check(timed.allowsManual(.timed(60)) && timed.allowsManual(.unlimited))
+        check(timed.timer.subtitle == "48분 32초 남음" && !timed.canChooseDuration)
+        check(!timed.allowsManual(.timed(60)) && !timed.allowsManual(.unlimited))
         check(!timed.allowsManual(.timed(0)) && !timed.allowsManual(.timed(1441)))
         timed.power.manualSeconds = 86400
         check(timed.timer.clock == "24:00:00" && !timed.allowsManual(.add60))
         timed.power.manualSeconds = -1
         check(timed.timer.clock == nil && timed.allowsManual(.stop) && !timed.allowsManual(.add30))
-        check(timed.canChooseDuration && timed.allowsManual(.timed(15)))
-        check(timed.timer.subtitle == L("Until stopped"))
+        check(!timed.canChooseDuration && !timed.allowsManual(.timed(15)))
+        check(timed.timer.subtitle == "무제한으로 실행 중")
         timed.busy = true
         check(!timed.canChooseDuration && !timed.allowsManual(.stop) && !timed.allowsManual(.add60))
 
         for closed in [true, false] {
             for ac in [true, false] {
                 let off = sample(closed: closed, ac: ac)
-                check(off.timer.title == "잠자기 방지" && off.timer.switchMode == .timed(60))
+                check(off.timer.title == "잠자기 방지 타이머" && !off.timer.isOn)
                 let on = sample(closed: closed, ac: ac, manual: 3600)
-                check(on.timer.title == "잠자기 방지" && on.timer.switchMode == .stop)
+                check(on.timer.title == "잠자기 방지 타이머" && on.timer.isOn)
                 check(on.timer.detail.contains("덮개") && on.timer.detail.contains("설정한 시간"))
                 check(on.powerOn && on.timer.clock == "01:00:00")
             }
         }
         check(sample(manual: -1).timer.detail.contains("직접"))
         var mixed = sample(manual: 1)
-        check(mixed.timer.title == "잠자기 방지" && mixed.timer.clock == "00:00:01")
+        check(mixed.timer.title == "잠자기 방지 타이머" && mixed.timer.clock == "00:00:01")
         check(mixed.detectionDetail.contains("Codex") && mixed.detectionHint == "작업 중에는 맥북이 잠들지 않습니다.")
+        check(!mixed.allowsManual(.extend))
+        mixed.power.manualSeconds = 0
         mixed.power.nextExpiry = 1400
         check(mixed.allowsManual(.extend, now: 1000) && !mixed.allowsManual(.extend, now: 1401))
         check(mixed.preset(60, now: 1000) == .extend && mixed.preset(60, now: 1401) == .timed(60))
         check(mixed.preset(30, now: 1000) == .timed(30))
-        mixed.power.manualSeconds = 0
         mixed.power.service = "idle"
         // The service has released its request but another setting still prevents sleep.
         check(mixed.header.style == .external && !mixed.powerOn && mixed.canStart)
@@ -498,9 +579,18 @@ enum SettingsTests {
         check(s.timer.remainingLabel == "타이머 60분 남음" && s.allowsManual(.stop))
         check(SleepTimer(seconds: 61).remainingLabel == "타이머 2분 남음")
         check(SleepTimer(seconds: -1).remainingLabel == "타이머 무제한")
-        check(!s.canChooseDuration && !s.allowsManual(.add30))
+        check(!s.canChooseDuration && s.allowsManual(.add30))
         s.power.manualSeconds = 0
         check(s.header.style == .external && !s.hasInactiveTimer && s.power.active == 2)
+        check(s.canChooseDuration && s.allowsManual(.unlimited) && !s.power.serviceReady)
+        s.power.stateReadable = false
+        check(!s.canStart)
+        for disabled in [false, nil] as [Bool?] {
+            s = externalTimer(disabled: disabled)
+            check(!s.allowsManual(.add30))
+            s.power.manualSeconds = 0
+            check(!s.canStart)
+        }
         s = externalTimer(disabled: nil)
         check(s.header.style == .attention && !s.header.detail.contains("다른 설정"))
         check(!s.power.status.contains("다른 설정"))
@@ -558,7 +648,7 @@ enum SettingsTests {
         var detecting = sample()
         detecting.power.nextExpiry = Date().timeIntervalSince1970 + 4000
         detecting.power.idleSleepPrevented = true
-        check(detecting.powerOn && detecting.header.style == .active && detecting.timer.title == "잠자기 방지")
+        check(detecting.powerOn && detecting.header.style == .active && detecting.timer.title == "잠자기 방지 타이머")
         check(detecting.detectionHint == L("Your Mac stays awake during tasks."))
         let confirmedHint = detecting.detectionHint
         var expiring = detecting
@@ -1070,8 +1160,8 @@ enum SettingsTests {
                 .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
         }
         let menu = KeepAwakeControls(timer: SleepTimer(seconds: 0), switchOn: .constant(false),
-                                     showManual: .constant(false), canExtend: false, warning: nil, open: nil,
-                                     choose: { _ in preconditionFailure() })
+                                     showManual: .constant(false), choice: .minutes(60), canExtend: false, warning: nil, open: { _ in },
+                                     select: { _ in preconditionFailure() }, extend: { _ in preconditionFailure() })
             .padding(.horizontal, 18).padding(.vertical, 14).frame(width: 342)
             .background(Color(red: 0.095, green: 0.13, blue: 0.21).opacity(0.95),
                         in: RoundedRectangle(cornerRadius: 17))
@@ -1313,6 +1403,7 @@ enum SettingsTests {
         fresh.hotspot = nil
         var countdown = fresh
         countdown.power = sample(tools: [], manual: 2912).power
+        countdown.power.timerDuration = 3600
         var paused = fresh
         paused.power = PowerSnapshot(hook: .integrated, service: "idle", disabled: false, lidClosed: false,
                                      paused: true, active: 0, seconds: 0, manualSeconds: 1800)
@@ -1323,7 +1414,15 @@ enum SettingsTests {
         expiring.power.nextExpiry = Date().timeIntervalSince1970 + 580
         var unlimited = fresh
         unlimited.power = sample(tools: [], manual: -1).power
+        var timed = sample(manual: 1642)
+        timed.power.timerDuration = 1800
+        var otherUnlimited = externalTimer()
+        otherUnlimited.power.manualSeconds = -1
+        var otherStopped = externalTimer()
+        otherStopped.power.manualSeconds = 0
         let cases: [(String, SettingsState)] = [
+            ("other-stopped", otherStopped),
+            ("other-unlimited", otherUnlimited), ("selected", sample()),
             ("other", externalTimer()), ("other-light", externalTimer()),
             ("repair", sample(tools: [], service: "stale")),
             ("repair-timer", sample(manual: 3600, service: "stopped")),
@@ -1335,7 +1434,7 @@ enum SettingsTests {
             ("missing", sample(tools: [], service: "missing")),
             ("open", sample(ac: true)), ("idle", sample(tools: [])),
             ("moving", sample(closed: true)), ("grace", sample(closed: true, tools: [], grace: 1080)),
-            ("powered", sample(closed: true, ac: true, tools: [])), ("timed", sample(manual: 2700)),
+            ("powered", sample(closed: true, ac: true, tools: [])), ("timed", timed),
             ("unlimited", sample(manual: -1)), ("manual", sample(ac: true)),
             ("low", sample(service: "low-battery")), ("all-tools", sample(tools: Set(WorkProvider.allCases))),
             ("light", sample(closed: true)), ("fresh-light", fresh)
@@ -1343,6 +1442,8 @@ enum SettingsTests {
         var sizes: [String: NSSize] = [:]
         for (name, sample) in cases {
             let model = SettingsModel(read: { sample }, handle: { _ in preconditionFailure() })
+            if name == "selected" { model.selectDuration(.minutes(30)) }
+            if name == "other-stopped" { model.selectDuration(.unlimited) }
             let view = StatusMenu(model: model, select: { _ in }, quit: {}, showManual: name == "manual")
                 .background(Color(nsColor: .windowBackgroundColor))
             let controller = NSHostingController(rootView: view)
@@ -1363,8 +1464,9 @@ enum SettingsTests {
             try! rep.representation(using: .png, properties: [:])!.write(to: dest)
             win.close()
         }
-        for pair in [("fresh", "countdown"), ("fresh", "fresh-unlimited"),
-                     ("detecting", "timed"), ("detecting", "unlimited"), ("detecting", "expiring"), ("detecting", "manual")] {
+        precondition(sizes["fresh-unlimited"]!.height < sizes["fresh"]!.height)
+        for pair in [("fresh", "countdown"),
+                     ("detecting", "timed"), ("detecting", "expiring"), ("detecting", "manual")] {
             precondition(sizes[pair.0] == sizes[pair.1], "Menu moved: \(pair) \(sizes)")
         }
     }

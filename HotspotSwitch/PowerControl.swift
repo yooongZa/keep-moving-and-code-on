@@ -181,6 +181,8 @@ struct PowerSnapshot: Equatable {
     var unplugEnabled = false
     var unplugMinutes = UnplugTimer.defaultMinutes
     var unplugSeconds = 0
+    // Optional display metadata. Deadlines alone still control sleep protection.
+    var timerDuration: TimeInterval?
     var idleSleepPrevented: Bool? = nil // No result until the menu app requests an idle hold.
     var graceMinutes = GracePeriod.defaultMinutes
     var disabledProviders: Set<WorkProvider> = []
@@ -259,6 +261,12 @@ struct PowerSnapshot: Equatable {
         if until == -1 { return -1 }
         guard until.isFinite, until > now else { return 0 }
         return Int(min(ceil(until - now), 86400))
+    }
+    static func duration(_ state: [String:Any], unplug: Bool, now: TimeInterval) -> TimeInterval? {
+        let key = unplug ? "unplug" : "manual"
+        guard let start = state[key + "StartedAt"] as? Double, start.isFinite, start <= now,
+              let end = state[key + "Until"] as? Double, end.isFinite, end > now else { return nil }
+        return end - start
     }
     var needsRepair: Bool {
         ["stale", "stopped", "wrong-owner", "service-mismatch"].contains(service)
@@ -380,7 +388,7 @@ struct PowerSnapshot: Equatable {
             disabled: property("SleepDisabled"), lidClosed: closed,
             paused: state["paused"] as? Bool ?? false,
             active: tasks.active.count, seconds: max(0, remaining(tasks.until, now: now)))
-        if installed && ["idle", "active", "expired", "arming"].contains(snapshot.service) {
+        if installed && ["idle", "active", "expired", "arming", "preexisting"].contains(snapshot.service) {
             var request = stat()
             if lstat("/private/var/run/local.yongza.CodexLidGuard/request", &request) != 0 ||
                 !ownsRequest(mode: request.st_mode, owner: request.st_uid, user: getuid()) {
@@ -405,6 +413,7 @@ struct PowerSnapshot: Equatable {
             snapshot.unplugEnabled = UserDefaults.standard.bool(forKey: UnplugTimer.enabledKey)
             snapshot.unplugMinutes = UnplugTimer.minutes(in: .standard)
             snapshot.unplugSeconds = max(0, remaining(state["unplugUntil"] as? Double ?? 0, now: now))
+            snapshot.timerDuration = duration(state, unplug: snapshot.manualSeconds == 0, now: now)
             snapshot.disabledProviders = Set((state["disabledProviders"] as? [String] ?? [])
                 .compactMap(WorkProvider.init(rawValue:)))
         }

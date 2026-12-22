@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5.2/KEEP-MOVING-AND-CODE-ON-3.5.2-32.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.6/KEEP-MOVING-AND-CODE-ON-3.6-33.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -15,25 +15,25 @@
 
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
 
-The [3.5.2 product specification](docs/APP_SPEC.md) explains when the app keeps your Mac awake, switches to a hotspot and restores a connection.
+The [3.6 product specification](docs/APP_SPEC.md) explains when the app keeps your Mac awake, switches to a hotspot and restores a connection.
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
 - **Automatic hotspot switching** — An iPhone automation can turn on Personal Hotspot when your phone loses Wi-Fi. With auto-join enabled, your Mac tries to join the saved hotspot when it loses Wi-Fi. [Set up your hotspot](#remember-one-iphone)
-- **Apple notarization** — The [3.5.2 build 32 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5.2) (`.pkg`) is signed with Developer ID and notarized by Apple.
+- **Apple notarization** — The [3.6 build 33 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.6) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
-Version 3.5.2 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.5.2.md)
+Version 3.6 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.6.md)
 
-Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awake with the lid open or closed. Display sleep and the screen saver follow your Mac’s settings. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
+Choose a duration, then turn on the **Keep Awake timer** switch at the top. The default is one hour. Your Mac stays awake for the selected duration with the lid open or closed. Display sleep and the screen saver follow your Mac’s settings. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
 
 <a id="permissions"></a>
 
 ## Installation and permissions
 
-**Release 3.5.2** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
+**Release 3.6** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
 1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
 2. If macOS asks for administrator approval, confirm in the installer. The app includes a Keep Awake helper shared by all accounts on this Mac. It accepts requests from the active user, temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
-3. Open the app from Applications and click **Get Started**. Turn on **Prevent sleep** at the top of the menu or choose a duration. You can connect coding tools and an iPhone hotspot later.
+3. Open the app from Applications and click **Get Started**. Choose a duration in the menu, then turn on **Keep Awake timer**. You can connect coding tools and an iPhone hotspot later.
 
 ### Optional features
 
@@ -61,18 +61,21 @@ Local builds support Apple silicon MacBooks running macOS 14 or later. Lid senso
 
    The script runs tests, downloads versioned build inputs, checks their SHA-256 digests and builds a locally signed app with its own Python runtime. The build prints the app path. Install the Keep Awake helper in step 3.
 2. Move **KEEP MOVING AND CODE ON.app** to Applications before opening it. Keep this location stable because tools register absolute paths to the app. To move it later, disconnect the tools first.
-3. The welcome screen introduces the **Prevent sleep** switch and **Automatic task detection**. If the helper is missing, keep the lid open, choose **Install or Update Keep Awake Helper…** and approve the macOS installer. The menu opens automatically after installation. If the helper is already installed, click **Get Started**.
-4. Turn on the switch for one hour with the lid open or closed, or select 15 min, 30 min, 1 hr or 2 hr to start immediately. Choose **Custom…** to enter 1–1,440 minutes or **Unlimited** to run until stopped.
-5. Choosing a duration again starts that duration from now. To add time to the current deadline, choose **Extend** and select **+30 min** or **+1 hr**, up to 24 hours from now. Turning off the switch stops the current timer and leaves detected tasks protected.
-6. Try a one-minute timer on a ventilated desk. The helper stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
+3. The welcome screen introduces the **Keep Awake timer** switch and **Automatic task detection**. If the helper is missing, keep the lid open, choose **Install or Update Keep Awake Helper…** and approve the macOS installer. The menu opens automatically after installation. If the helper is already installed, click **Get Started**.
 
-Connecting or disconnecting the charger leaves the manual timer’s end time unchanged. When the timer ends, your Mac can sleep even while plugged in if no tasks or post-task delay remain.
+### Using the Keep Awake timer
 
-The menu and **Settings → Prevent sleep** control the same timer. Start, extend or stop it in either place. Choose **Automatic task detection** or **iPhone hotspot** in the menu to open that tab.
+1. Choose **15 min**, **30 min**, **1 hr**, **2 hr** or **Unlimited**. You can also choose **Custom…**, enter 1–1,440 minutes and click **Select**. Choosing a duration alone doesn’t start the timer.
+2. Turn on the **Keep Awake timer** switch at the top to start. For a timed session, the app shows the time remaining and a progress bar. Add 30 minutes or 1 hour at a time, up to 24 hours remaining. Turn off the same switch to stop the timer, including **Unlimited** sessions.
+3. Try a one-minute timer on a ventilated desk. The helper stops protection if the battery falls below 20%, its level is unavailable or the Mac reports high thermal pressure. Keep the vents clear while it runs.
+
+Connecting or disconnecting the charger leaves the manual timer’s end time unchanged. When the timer ends, your Mac can sleep even while plugged in if no task, post-task delay or other setting keeps it awake.
+
+While the app is running, the menu and **Settings → Prevent sleep** share your selected duration. You can start, extend or stop the same timer in either place. Choose **Automatic task detection** or **iPhone hotspot** near the bottom of the menu to open that tab.
 
 To leave time for a remote connection after unplugging, turn on **Stay awake after unplugging** in **Settings → Prevent sleep**. This option is off by default. Under **Duration**, choose 10 (default), 20 or 30 minutes. You can use it without automatic task detection.
 
-The next time you unplug, the timer starts even without a coding tool, provided no task, manual timer or post-task delay is active and protection is not paused. Reconnecting power ends this timer. If a task starts or you set a manual timer, that protection takes over.
+The next time you unplug, the timer starts even without a coding tool, provided no task, manual timer or post-task delay is active and protection is not paused. Reconnecting power ends this timer. If the app detects a task, task detection takes over. To switch to a manual timer, turn off the switch at the top, choose a duration and turn it back on.
 
 To use **Automatic task detection**, connect a tool from the menu and verify detection. While the app is running, it prevents idle system sleep during detected tasks with the lid open. With the lid closed, the helper keeps your Mac awake. Work continues when the display turns off, the screen saver starts or the screen locks.
 
@@ -86,7 +89,7 @@ Set up **iPhone hotspot** only if needed. Open **Settings → Version → Show G
 >
 > You won’t see banners when task detection is about to expire, Wi-Fi connects, you pause or resume Keep Awake, or an update is waiting to install. Check the menu for the remaining time near expiry and **Settings → Version** to see why installation is waiting.
 
-- If another setting already prevents sleep, the menu shows **Keeping Mac awake**. **Stop timer** leaves other settings and automatic task detection in place. If Keep Awake fails to start and you see **Set Up Again**, click it and follow the instructions.
+- Even if another setting keeps your Mac awake, you can turn off **Keep Awake timer** to stop just the manual timer. The logo stays visible while a detected task or another setting still prevents sleep. If Keep Awake fails to start and you see **Set Up Again**, click it and follow the instructions.
 - Turn on **Keep a virtual display awake with the lid closed** in **Settings → Remote display** to use it when the lid is closed and no other display is available. The app prevents its own virtual display from sleeping only while it keeps your Mac awake for a task, timer or post-task delay. It never wakes a sleeping display. If you turned the option off, it stays off after an update.
 
 ## Verify task detection
@@ -108,7 +111,7 @@ With Codex detection enabled, the app checks `~/.codex/sessions/` on this Mac on
 
 The app stops tracking a task after two hours without a matching signal. Tool events from Codex and Claude Code refresh the deadline when the conversation and task identifiers match. Expiration leaves the command running. If the lid is closed, the configured wait starts when the last task ends or expires.
 
-During the last ten minutes of task detection, select **1 hr** in the menu to keep your Mac awake for an hour from now. For long commands with no progress signals or tools that omit task identifiers, set a manual timer before starting.
+During the last ten minutes of task detection, select **1 hr** in the menu and turn on **Keep Awake timer**. The hour starts when you turn on the switch. For long commands with no progress signals or tools that omit task identifiers, start a manual timer before you begin.
 
 ## Remember one iPhone
 
@@ -138,7 +141,7 @@ Starting with 3.5.1, you can choose **Settings → Version → Check for Updates
 
 After approving an update, leave the app running. Installation waits for the lid to be open and for task recovery, detected tasks, timers and any post-task delay to finish. You can leave other settings that keep your Mac awake turned on.
 
-**If Check for Updates… is dimmed in 3.4 or 3.5**, open the lid, finish your tasks and timers, quit the app and run the 3.5.2 installer from the top of this page.
+**If Check for Updates… is dimmed in 3.4 or 3.5**, open the lid, finish your tasks and timers, quit the app and run the 3.6 installer from the top of this page.
 
 If your 3.0 installation has no update feed, run the signed installer for the new version manually. After upgrading from 2.8 or 3.0, choose which integrations to migrate. The app backs up recognized hook settings and points them to its bundled scripts. It leaves custom commands in place and displays **Check settings**.
 

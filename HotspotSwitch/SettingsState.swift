@@ -88,19 +88,45 @@ enum LoginItem: String {
 }
 
 // The welcome example and the live menu use the same controls and duration labels.
+// A choice belongs to the open app, never to the worker or an active lease.
+enum TimerChoice: Equatable {
+    case minutes(Int), unlimited
+    static let presets = [15, 30, 60, 120]
+    var custom: Int? {
+        guard case .minutes(let value) = self, !Self.presets.contains(value) else { return nil }
+        return value
+    }
+    var label: String {
+        guard case .minutes(let value) = self else { return L("Unlimited") }
+        if value < 60 { return PowerHeader.duration(value) }
+        if value % 60 == 0 { return L("{0} hr", String(value / 60)) }
+        return L("{0} hr {1} min", String(value / 60), String(value % 60))
+    }
+    var subtitle: String {
+        self == .unlimited ? L("Switch on with no time limit") : L("Switch on for {0}", label)
+    }
+}
+
 struct SleepTimer {
     let seconds: Int
     var afterUnplug = false
+    var duration: TimeInterval?
+    var fractionRemaining: Double? {
+        guard seconds > 0, let duration, duration.isFinite, duration > 0 else { return nil }
+        return min(1, Double(seconds) / duration)
+    }
     var isOn: Bool { seconds != 0 }
-    var switchMode: ManualMode { isOn ? .stop : .timed(60) }
-    var title: String { L("Prevent sleep") }
+    var title: String { L("Keep Awake timer") }
     static var displayHint: String { L("Display sleep and screen saver follow Mac settings.") }
     var remainingLabel: String {
         seconds < 0 ? L("Unlimited timer") : L("Timer · {0} min left", "\((seconds + 59) / 60)")
     }
     var subtitle: String {
-        if let clock { return L("{0} left", clock) }
-        return isOn ? L("Until stopped") : L("Switch on for 1 hour")
+        if seconds < 0 { return L("Running indefinitely") }
+        guard seconds > 0 else { return TimerChoice.minutes(60).subtitle }
+        let m = String(seconds / 60 % 60), s = String(format: "%02d", seconds % 60)
+        if seconds < 3600 { return L("{0} min {1} sec left", m, s) }
+        return L("{0} hr {1} min {2} sec left", String(seconds / 3600), m, s)
     }
     var clock: String? {
         guard seconds > 0 else { return nil }
@@ -462,21 +488,23 @@ struct SettingsState: Equatable {
         power.hook == .integrated && !power.paused && power.workToken != nil && !busy && !installing
     }
     var canConfigure: Bool { power.hook == .integrated && !busy && !installing }
+    // Another setting can keep sleep disabled after a timer stops. Accept a
+    // manual timer without claiming that setting or enabling automatic actions.
+    private var manualTimerReady: Bool {
+        power.serviceReady || (power.service == "preexisting" && power.disabled == true && power.stateReadable)
+    }
     var canStart: Bool {
-        canConfigure && !power.protectionPaused && !timerSet &&
-            ["active", "arming", "idle", "expired"].contains(power.service)
+        canConfigure && manualTimerReady && !power.protectionPaused && !timerSet
     }
 
-    // A duration button replaces the deadline in one command. The switch
-    // only starts or stops the timer, independently of detected tasks.
-    var canChooseDuration: Bool { canStart || (canConfigure && header.style == .timer) }
+    var canChooseDuration: Bool { canStart }
     var timerSet: Bool { timer.isOn }
     var hasInactiveTimer: Bool { timerSet && header.style != .timer }
     var timer: SleepTimer {
         if power.manualSeconds == 0 && power.unplugSeconds > 0 {
-            return SleepTimer(seconds: power.unplugSeconds, afterUnplug: true)
+            return SleepTimer(seconds: power.unplugSeconds, afterUnplug: true, duration: power.timerDuration)
         }
-        return SleepTimer(seconds: power.manualSeconds)
+        return SleepTimer(seconds: power.manualSeconds, duration: power.timerDuration)
     }
 
     var unplugHint: String {
@@ -489,9 +517,9 @@ struct SettingsState: Equatable {
     func allowsManual(_ mode: ManualMode, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
         switch mode {
         case .stop: return canConfigure && timerSet
-        case .extend: return canConfigure && power.serviceReady && power.expiring(at: now) != nil
+        case .extend: return canStart && power.expiring(at: now) != nil
         case .add30, .add60:
-            return canConfigure && power.serviceReady && !power.protectionPaused &&
+            return canConfigure && manualTimerReady && !power.protectionPaused &&
                 (1..<86400).contains(power.manualSeconds)
         case .timed(let minutes): return canChooseDuration && (1...1440).contains(minutes)
         case .unlimited: return canChooseDuration

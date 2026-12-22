@@ -414,6 +414,25 @@ class Transition(unittest.TestCase):
                 self.assertEqual(updated['last_signal'], 'off' if ac else 'on')
                 self.assertEqual(start.call_count, 0 if ac else 1)
 
+    def test_only_manual_timers_accept_confirmed_external_sleep_prevention(self):
+        data = {'owner': '1', 'SleepDisabled': '1'}
+        switch.check_power_state('preexisting', data, manual_timer=True)
+        for status in ('thermal', 'low-battery', 'stale', 'external-change', 'wrong-owner'):
+            with self.assertRaises(RuntimeError):
+                switch.check_power_state(status, data, manual_timer=True)
+        for invalid in ({'owner': '1'}, dict(data, owner='0'), dict(data, SleepDisabled='0')):
+            with self.assertRaises(RuntimeError):
+                switch.check_power_state('preexisting', invalid, manual_timer=True)
+        with self.assertRaises(RuntimeError):
+            switch.check_power_state('preexisting', data, manual_timer=False)
+        with patch.object(switch, 'check_service') as check, patch.object(subprocess, 'run'):
+            for action in ('manual-30', 'manual-unlimited', 'manual-extend', 'manual-add-60'):
+                switch.run(action)
+                check.assert_called_with(manual_timer=True)
+            for action in ('unplug-10', 'resume'):
+                switch.run(action)
+                check.assert_called_with(manual_timer=False)
+
     def test_unplug_bridge_only_starts_with_trusted_service_and_can_stop_independently(self):
         self.state.write_text('{}')
         with patch.object(switch, 'check_service', side_effect=RuntimeError('missing')):

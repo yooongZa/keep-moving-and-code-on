@@ -444,7 +444,7 @@ struct MenuPreview: View {
             Image(nsImage: image).resizable().scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                .accessibilityLabel(L("Menu preview") + ". " + L("Switch on for 1 hour") + ". "
+                .accessibilityLabel(L("Menu preview") + ". " + L("Switch on for {0}", PowerHeader.duration(60)) + ". "
                     + SleepTimer(seconds: 0).detail + " " + SleepTimer.displayHint)
                 .allowsHitTesting(false)
         } else {
@@ -525,8 +525,8 @@ struct WelcomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             heading(L("Prevent sleep from the menu bar"),
                     model.state.power.serviceReady
-                        ? L("Click “{0}”, then turn on the switch or choose a duration.", L("Get Started"))
-                        : L("Use the switch or choose a duration at the top of the menu."))
+                        ? L("Click “{0}”, choose a duration, then turn on the switch.", L("Get Started"))
+                        : L("Choose a duration, then turn on the switch. The default is 1 hour."))
             MenuPreview()
             agentSummary
         }
@@ -677,7 +677,7 @@ struct WelcomeView: View {
 
     @ViewBuilder private var timerExample: some View {
         heading(L("Prevent sleep from the menu bar"),
-                L("Use the switch or choose a duration at the top of the menu."))
+                L("Choose a duration, then turn on the switch. The default is 1 hour."))
         MenuPreview()
         Text(L("Choose which coding agents can keep your Mac awake while they work."))
             .fixedSize(horizontal: false, vertical: true)
@@ -738,7 +738,7 @@ struct WelcomeView: View {
     @ViewBuilder private var confirmation: some View {
         if model.guideConnected.isEmpty {
             heading(L("Start from the menu bar"),
-                    L("Select a duration to start immediately, or choose no limit."))
+                    L("Choose a duration or Unlimited, then turn on the switch."))
             Image(systemName: "timer").font(.system(size: 54, weight: .light)).foregroundStyle(.tint)
                 .frame(maxWidth: .infinity, minHeight: 126)
                 .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
