@@ -1,7 +1,27 @@
 import AppKit
 
 enum MenuIcon {
-    static func image() -> NSImage {
+    case inactive, active, unknown
+
+    // A pending timer or a task signal alone is not proof of protection.
+    // SleepDisabled includes settings owned by other apps or the user.
+    init(power: PowerSnapshot) {
+        if power.disabled == true || power.idleProtectionActive { self = .active }
+        else if power.disabled == false { self = .inactive }
+        else { self = .unknown }
+    }
+
+    var label: String {
+        let state: String
+        switch self {
+        case .active: state = L("Keeping Mac awake")
+        case .inactive: state = L("Sleep allowed")
+        case .unknown: state = L("Check power status")
+        }
+        return "KEEP MOVING AND CODE ON · " + state
+    }
+
+    func image() -> NSImage {
         // Draw in points at the menu bar's backing scale so the link stays crisp.
         let icon = NSImage(size: NSSize(width: 24, height: 18), flipped: true) { _ in
             func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
@@ -29,6 +49,21 @@ enum MenuIcon {
             base.curve(to: p(0, 15), controlPoint1: p(0.75, 17), controlPoint2: p(0, 16.3))
             base.fill()
 
+            if self == .active {
+                // Cut the check out of the template so it works on any background.
+                lid.close()
+                lid.windingRule = .evenOdd
+                lid.move(to: p(6.5, 8.5))
+                lid.line(to: p(8, 7))
+                lid.line(to: p(10.5, 9.5))
+                lid.line(to: p(16, 4))
+                lid.line(to: p(17.5, 5.5))
+                lid.line(to: p(10.5, 12.5))
+                lid.close()
+                lid.fill()
+                return true
+            }
+
             let arcs = NSBezierPath()
             arcs.lineWidth = 1.5
             arcs.lineCapStyle = .round
@@ -54,7 +89,7 @@ enum MenuIcon {
             return true
         }
         icon.isTemplate = true
-        icon.accessibilityDescription = "KEEP MOVING AND CODE ON"
+        icon.accessibilityDescription = label
         return icon
     }
 }

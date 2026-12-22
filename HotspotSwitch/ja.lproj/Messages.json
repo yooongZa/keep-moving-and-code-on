@@ -1,6 +1,5 @@
 {
   "Open the lid and check task detection settings.": "ふたを開けてタスクの検出設定を確認してください。",
-  "Task detection expires in {0} min without activity. Use the menu to stay awake for an hour.": "操作がないとあと{0}分でタスクの検出が終了します。メニューからスリープ防止を1時間延長できます。",
   "Couldn’t change the Open at Login setting.": "ログイン時に開く設定を変更できませんでした。",
   "Open Login Items": "ログイン項目を開く",
   "Close": "閉じる",

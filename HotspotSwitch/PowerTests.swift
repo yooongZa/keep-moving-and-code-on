@@ -316,9 +316,11 @@ struct PowerTests {
                         state(.integrated, "restore-error")]
         var current = state()
         var reads = 0, installs = 0
-        var notices = [String]()
+        var menuTransitions = [Bool]()
         let updates = AppUpdates(power: { reads += 1; return current })
-        updates.notify = { notices.append($0) }
+        updates.refreshMenu = { [weak updates] in
+            if let updates { menuTransitions.append(updates.waiting) }
+        }
         for sample in updating {
             current = sample
             updates.check()
@@ -328,24 +330,36 @@ struct PowerTests {
         // resume the approved installation, once, even after repeat clicks.
         current = job
         test(updates.postponeIfNeeded { installs += 1 })
-        test(updates.waiting && notices == [job.updateDelay!])
+        test(updates.waiting && menuTransitions == [true])
         for sample in updating {
             current = sample
+            let previousReads = reads
             updates.check()
+            test(reads == previousReads + 1)
             updates.resumeIfReady()
-            test(installs == 0 && updates.waiting && notices.last == sample.updateDelay)
+            test(reads == previousReads + 2 && installs == 0 && updates.waiting)
+            test(menuTransitions == [true])
         }
         current = other
         updates.resumeIfReady()
         updates.resumeIfReady()
         test(installs == 1 && !updates.waiting)
         test(!updates.postponeIfNeeded { installs += 1 })
+        test(menuTransitions == [true, false])
         current = timed
         test(updates.postponeIfNeeded { installs += 1 })
+        updates.clearPendingInstall()
         updates.clearPendingInstall()
         current = state()
         updates.resumeIfReady()
         test(installs == 1 && !updates.waiting)
+        test(menuTransitions == [true, false, true, false])
+        current = job
+        test(updates.postponeIfNeeded { installs += 1 })
+        current = other
+        updates.check()
+        updates.resumeIfReady()
+        test(installs == 2 && !updates.waiting && menuTransitions.suffix(2) == [true, false])
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         test(PowerSnapshot.loadState(file)?.isEmpty == true)
         try! Data(#"{"active":{},"manualUntil":-1,"until":0}"#.utf8).write(to: file)

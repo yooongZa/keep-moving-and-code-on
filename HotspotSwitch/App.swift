@@ -67,6 +67,8 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         approvals: CodexApprovalMonitor(queue: powerQueue))
     @MainActor private var settings: SettingsWindow?
     private var banner: NSPanel?
+    private var displayedIcon: MenuIcon?
+    private var notices = PowerNotices()
     private var status: Note = .ready
     private var paused = UserDefaults.standard.bool(forKey: "Paused")
     private var lastAuth: CLAuthorizationStatus?
@@ -74,8 +76,6 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     private let powerQueue = DispatchQueue(label: "local.yongza.HotspotSwitch.settings", qos: .userInitiated)
     private var missingProviders = Set(WorkProvider.allCases)
     private var initialSetup: Timer?
-    private var expiryTimer: Timer?
-    private var warnedDeadline: TimeInterval?
     private var hookStatus: [String:String] = [:]
     private var recoveryFailed = false
     private var startingDetection = true
@@ -84,12 +84,12 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     private var savingPhone = false
     private var phoneError: String?
     @MainActor private lazy var updater = AppUpdates()
-    private var lastPowerNote: String?
     @MainActor private lazy var remote = RemoteScreen()
     @MainActor private lazy var ac = ACPower()
     private lazy var monitor: Monitor = Monitor { [weak self] note in
         guard let self, self.monitor.enabled else { return }
-        self.display(note)
+        self.status = note
+        if note.needsBanner(on: self.monitor.currentLink) { self.showBanner(note.message) }
     }
 
     private var allowed: Bool {
@@ -99,18 +99,15 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         AppPreferences.prepare(.standard, previous: AppPreferences.previous)
         do { try Store.prepare() } catch { NSLog("KEEP MOVING AND CODE ON: directory unavailable") }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = MenuIcon.image()
         item.button?.target = self
         item.button?.action = #selector(toggleMenu)
         popover.behavior = .transient
         popover.animates = false
+        ac.onPowerSample = { [weak self] power in self?.updateMenuIcon(power) }
         ac.start { [weak self] message in self?.monitor.log(message) }
         monitor.start()
         let initial = PowerSnapshot.read()
         resumeTracking()
-        expiryTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async { [weak self] in self?.checkDeadline() }
-        }
         checkProviders(atLaunch: true)
         monitor.log("KEEP MOVING AND CODE ON v3.5.1 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
         remote.start { [weak self] message in self?.monitor.log(message) }
@@ -120,10 +117,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             name: NSWorkspace.screensDidWakeNotification, object: nil)
         location.delegate = self
         updatePermission()
-        updater.notify = { [weak self] message in
-            self?.showBanner(message)
-            self?.model.refresh()
-        }
+        updater.refreshMenu = { [weak self] in self?.model.refresh() }
         updater.start()
         if !UserDefaults.standard.bool(forKey: AppPreferences.complete) {
             initialSetup = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -131,6 +125,15 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             }
             checkFirstOpen()
         }
+    }
+
+    @MainActor private func updateMenuIcon(_ power: PowerSnapshot) {
+        let icon = MenuIcon(power: power)
+        guard icon != displayedIcon, let button = item.button else { return }
+        displayedIcon = icon
+        button.image = icon.image()
+        button.toolTip = icon.label
+        button.setAccessibilityLabel(icon.label)
     }
 
     @MainActor private func checkFirstOpen() {
@@ -154,25 +157,19 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     @MainActor @objc private func woke() {
         resumeTracking()
         checkFirstOpen()
-        checkDeadline()
         monitor.wake()
     }
     private func resumeTracking() {
         powerQueue.async { [weak self] in
             let ok = PowerResources.run(.reconcile)
             DispatchQueue.main.async { [weak self] in
-                if !ok { self?.powerNote(L("Open the lid and check task detection settings.")) }
+                guard let self, let warning = self.notices.trackingResult(ok) else { return }
+                self.monitor.log(warning)
+                self.showBanner(warning)
             }
         }
     }
 
-    @MainActor private func checkDeadline() {
-        let current = PowerSnapshot.read()
-        guard let minutes = current.expiring(at: Date().timeIntervalSince1970),
-              current.nextExpiry != warnedDeadline, NSScreen.main != nil else { return }
-        warnedDeadline = current.nextExpiry
-        showBanner(L("Task detection expires in {0} min without activity. Use the menu to stay awake for an hour.", "\(minutes)"))
-    }
     @objc private func screenOn() {
         monitor.wake()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -198,7 +195,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         let reading = editingPhone || monitor.hotspot == nil
         monitor.setEnabled(allowed && (editingPhone || (!paused && monitor.hotspot != nil)),
                            discardTrip: denied || paused, readingOnly: reading)
-        display(paused ? .paused : allowed ? .ready : .permission, popup: false)
+        status = paused ? .paused : allowed ? .ready : .permission
     }
     @objc private func togglePause() {
         paused.toggle()
@@ -241,10 +238,13 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             if alert.runModal() == .alertFirstButtonReturn { loginSettings() }
         }
     }
-    private func powerNote(_ text: String) {
-        lastPowerNote = text
+    @MainActor private func powerNote(_ text: String, failure: Bool = false) {
         monitor.log(text)
-        showBanner(text)
+        let inline = settings?.window?.isKeyWindow == true && !model.showWelcome && !popover.isShown &&
+            (model.page == .power || model.page == .detection)
+        if notices.record(text, failure: failure, visibleInSettings: inline) {
+            showBanner(text)
+        }
     }
     private func checkProviders(atLaunch: Bool = false, recover: Bool = false) {
         let recoveryRequested = atLaunch || recover
@@ -277,7 +277,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
     private func runPower(_ command: PowerResources.Command) {
         guard !powerBusy else { return }
         powerBusy = true
-        lastPowerNote = nil
+        notices.commandNote = nil
         powerQueue.async { [weak self] in
             let ok = PowerResources.run(command)
             if ok {
@@ -290,9 +290,10 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 guard let self else { return }
                 self.powerBusy = false
                 self.ac.poll()
+                if ok { self.notices.commandSucceeded() }
                 defer { self.model.refresh() }
                 if case .cleanup = command {
-                    guard ok else { self.powerNote(L("Removal stopped. Check your task detection settings.")); return }
+                    guard ok else { self.powerNote(L("Removal stopped. Check your task detection settings."), failure: true); return }
                     self.setLaunchAtLogin(false)
                     self.monitor.forgetHotspot()
                     self.editPhone(false)
@@ -301,12 +302,13 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                     UserDefaults.standard.set(false, forKey: AppPreferences.complete)
                     guard PowerSnapshot.read().canMaintain,
                           NSWorkspace.shared.open(PowerResources.file(PowerResources.uninstaller)) else {
-                        self.powerNote(L("Integrations removed. Try removing the power service again."))
+                        self.powerNote(L("Integrations removed. Try removing the power service again."), failure: true)
                         return
                     }
                     self.powerNote(L("Finish removing the service in Installer, then quit the app."))
                 } else if case .finish = command {
-                    self.powerNote(ok ? L("Marked tasks as finished.") : L("The task list changed or the integration couldn’t be verified. Tasks remain active."))
+                    if ok { self.monitor.log(L("Marked tasks as finished.")) }
+                    else { self.powerNote(L("The task list changed or the integration couldn’t be verified. Tasks remain active."), failure: true) }
                 } else if case .grace = command {
                     if !ok { self.powerNote(L("Check how long your Mac stays awake after tasks finish.")) }
                 } else if case .connect(let tool) = command {
@@ -323,13 +325,13 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                     self.checkProviders(recover: ok && enabled && tool == .codex)
                     if !ok { self.powerNote(L("Check your task detection settings.")) }
                 } else if command == .endUnplug {
-                    if !ok { self.powerNote(L("Check the power service")) }
+                    if !ok { self.powerNote(L("Check the power service"), failure: true) }
                 } else if case .manual = command {
-                    if !ok { self.powerNote(L("Check the manual Keep Awake timer.")) }
+                    if !ok { self.powerNote(L("Check the manual Keep Awake timer."), failure: true) }
                 } else if ok {
-                    self.powerNote(command == .pause ? L("Keep Awake paused.") : L("Keep Awake resumed."))
+                    self.monitor.log(command == .pause ? L("Keep Awake paused.") : L("Keep Awake resumed."))
                 } else {
-                    self.powerNote(L("Power setup failed. Check the “{0}” tab.", SettingsPage.power.name))
+                    self.powerNote(L("Power setup failed. Check the “{0}” tab.", SettingsPage.power.name), failure: true)
                 }
             }
         }
@@ -375,7 +377,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         let state = PowerSnapshot.read()
         guard !powerBusy, PowerResources.verify(), state.lidClosed == false, !savingPhone,
               state.service == "missing" || state.canMaintain else {
-            powerNote(L("Open the lid and try again after your tasks and Keep Awake sessions end."))
+            powerNote(L("Open the lid and try again after your tasks and Keep Awake sessions end."), failure: true)
             return
         }
         if remove {
@@ -389,7 +391,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                 L("The service temporarily keeps your Mac awake when you close the lid during a task. The screen stays locked. Installation and updates require administrator approval."),
                 L("Continue Installation…")) else { return }
             if !NSWorkspace.shared.open(PowerResources.file(PowerResources.package)) {
-                powerNote(L("Couldn’t open the power service installer."))
+                powerNote(L("Couldn’t open the power service installer."), failure: true)
             }
         }
     }
@@ -408,7 +410,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         guard !powerBusy, let tools = model.guideRequests(selected),
               PowerSnapshot.read().serviceReady else { return }
         powerBusy = true
-        lastPowerNote = nil
+        notices.commandNote = nil
         let complete: @Sendable @MainActor ([WorkProvider]) -> Void = { [weak self] failed in
             guard let self else { return }
             self.powerBusy = false
@@ -453,7 +455,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
                     UserDefaults.standard.set(false, forKey: "Paused")
                 }
                 self.editPhone(false)
-                if !self.paused { self.display(.phone, popup: false) }
+                if !self.paused { self.status = .phone }
             } else if self.model.hotspotVisible {
                 self.phoneError = L("The connection changed. Check your current Wi-Fi network.")
             } else {
@@ -538,7 +540,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             else if sample.capacity == nil { power.service = "battery-unknown" }
         }
         var snapshot = SettingsState(power: power, busy: powerBusy,
-            installing: false, missingProviders: missingProviders, message: lastPowerNote, note: status, allowed: allowed,
+            installing: false, missingProviders: missingProviders, message: notices.message, note: status, allowed: allowed,
             automatic: !paused, workOnly: UserDefaults.standard.bool(forKey: Monitor.workKey),
             wifiMenu: WiFiMenu.optedIn, accessibility: AXIsProcessTrusted(),
             remoteEnabled: remote.enabled, remoteStatus: remote.status, remoteDisplay: remote.displayState)
@@ -591,7 +593,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         switch action {
         case .refreshHooks:
             guard !startingDetection, !powerBusy else { return }
-            lastPowerNote = nil
+            notices.commandNote = nil
             checkProviders(recover: true)
             model.refresh()
         case .power: powerAction()
@@ -690,13 +692,6 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         }
     }
 
-    private func display(_ note: Note, popup: Bool = true) {
-        status = note
-        item.button?.toolTip = "KEEP MOVING AND CODE ON · " + note.message
-        if popup && ![.switching, .phone, .home, .skipped, .retrying, .testing].contains(note) {
-            showBanner(note.message)
-        }
-    }
     private func showBanner(_ message: String) {
         guard let screen = NSScreen.main else { return }
         banner?.orderOut(nil)

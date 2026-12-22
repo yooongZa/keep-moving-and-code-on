@@ -51,7 +51,7 @@ enum UpdatePolicy {
     private var retry: Timer?
     private var pendingInstall: (() -> Void)?
     var waiting: Bool { pendingInstall != nil }
-    var notify: ((String) -> Void)?
+    var refreshMenu: (() -> Void)?
 
     init(power: @escaping () -> PowerSnapshot = { PowerSnapshot.read() }) {
         self.power = power
@@ -72,9 +72,9 @@ enum UpdatePolicy {
     }
     func check() {
         // Sparkle can only run one session. A waiting update has already been
-        // checked, downloaded and approved. Report its status on repeat clicks.
+        // checked, downloaded and approved. Settings refreshes after each click.
         if waiting {
-            resumeIfReady(reportDelay: true)
+            resumeIfReady()
             return
         }
         #if canImport(Sparkle)
@@ -84,7 +84,7 @@ enum UpdatePolicy {
 
     func postponeIfNeeded(_ install: @escaping () -> Void) -> Bool {
         clearPendingInstall()
-        guard let reason = power().updateDelay else { return false }
+        guard power().updateDelay != nil else { return false }
         pendingInstall = install
         retry = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -92,24 +92,22 @@ enum UpdatePolicy {
                 self.resumeIfReady()
             }
         }
-        notify?(reason)
+        refreshMenu?()
         return true
     }
 
-    func resumeIfReady(reportDelay: Bool = false) {
-        guard let install = pendingInstall else { return }
-        if let reason = power().updateDelay {
-            if reportDelay { notify?(reason) }
-            return
-        }
+    func resumeIfReady() {
+        guard let install = pendingInstall, power().updateDelay == nil else { return }
         clearPendingInstall()
         install()
     }
 
     func clearPendingInstall() {
+        guard waiting else { return }
         retry?.invalidate()
         retry = nil
         pendingInstall = nil
+        refreshMenu?()
     }
 }
 

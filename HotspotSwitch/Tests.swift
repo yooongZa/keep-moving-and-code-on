@@ -9,6 +9,7 @@ final class FakeRadio: Radio {
     var onScan: () -> Void = {}
     var beforeJoin: () -> Void = {}
     var duringJoin: () -> Void = {}
+    var afterJoin: () -> Void = {}
     var checks: [Data] = []
     var joins: [Data] = []
     func visible(_ network: WiFi) throws -> Bool {
@@ -24,6 +25,7 @@ final class FakeRadio: Radio {
         joins.append(id)
         duringJoin()
         if !failJoin && link == .disconnected { link = .connected(target) }
+        defer { afterJoin() }
         return link
     }
 }
@@ -332,11 +334,31 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             let oldTrip = try JSONDecoder().decode(Trip.self, from: JSONSerialization.data(withJSONObject: legacy))
             precondition(Controller(r, hotspot: phone, saved: oldTrip).plan.trip == nil)
         }
+        test("only an exhausted hotspot switch while still offline needs a banner") { _,_ in
+            for link in [Link.off, .unavailable, .connected(home), .connected(phone), .disconnected] {
+                let banners = Note.allCases.filter { $0.needsBanner(on: link) }
+                precondition(banners == (link == .disconnected ? [.manual] : []))
+            }
+        }
+        test("a late Wi-Fi recovery suppresses the last failed join alert") { r,c in
+            r.failJoin = true
+            var notes: [Note] = []
+            c.report = { notes.append($0) }
+            drop(r,c)
+            c.update(now: 8)
+            r.afterJoin = { [weak r] in r?.link = .connected(home) }
+            c.update(now: 28)
+            precondition(notes.last == .home && !notes.contains(.manual) && c.plan.trip == nil)
+        }
         test("failed hotspot attempts are bounded, expire silently and require a new drop") { r,c in
+            var banners: [Note] = []
+            c.report = { if $0.needsBanner(on: r.link) { banners.append($0) } }
             r.failJoin = true; drop(r,c)
             c.update(now: 7.99); precondition(r.joins.count == 1)
             c.update(now: 8); c.update(now: 27.99); precondition(r.joins.count == 2)
+            precondition(banners.isEmpty)
             c.update(now: 28); c.update(now: 1800.99); precondition(r.joins.count == 3)
+            precondition(banners == [.manual])
             precondition(c.plan.trip != nil)
             c.report = { _ in preconditionFailure("unexpected delayed notification") }
             c.update(now: 1801); c.update(now: 3000)
@@ -364,10 +386,15 @@ let other = WiFi(id: Data("Other".utf8), security: 4)
             precondition(c.plan.trip == nil && r.joins.count == 1)
         }
         test("recovery is bounded and Wi-Fi off cancels it") { r,c in
+            var banners: [Note] = []
+            c.report = { if $0.needsBanner(on: r.link) { banners.append($0) } }
             drop(r,c); r.link = .disconnected; r.failJoin = true
-            for t in [20,23,25,38,83,400,800] { c.update(now: Double(t)) }
-            precondition(r.joins.count == 4)
+            for t in [20,23,25,38] { c.update(now: Double(t)) }
+            precondition(banners.isEmpty)
+            for t in [83,400,800] { c.update(now: Double(t)) }
+            precondition(r.joins.count == 4 && banners == [.manual])
             r.link = .off; c.update(now: 900); precondition(c.plan.trip == nil)
+            precondition(banners == [.manual])
         }
         test("portal, redirection, server error and no reply are not success") { _,_ in
             let ok = Data("<HTML><BODY>Success</BODY></HTML>".utf8)

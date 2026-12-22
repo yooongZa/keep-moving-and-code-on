@@ -1,6 +1,5 @@
 {
   "Open the lid and check task detection settings.": "請打開螢幕並檢查任務偵測設定。",
-  "Task detection expires in {0} min without activity. Use the menu to stay awake for an hour.": "若持續沒有活動，將在 {0} 分鐘後停止偵測任務。你可以從選單讓 Mac 再保持喚醒一小時。",
   "Couldn’t change the Open at Login setting.": "無法更改「登入時打開」設定。",
   "Open Login Items": "打開登入項目",
   "Close": "關閉",

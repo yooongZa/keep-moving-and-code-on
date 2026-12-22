@@ -10,6 +10,10 @@ enum Note: CaseIterable {
     case unverified, phone, home, manual
     case lost, disabled, unknown, permission, paused
 
+    func needsBanner(on link: Link) -> Bool {
+        self == .manual && link == .disconnected
+    }
+
     var message: String {
         switch self {
         case .ready: return L("Ready to switch to your hotspot")
@@ -80,18 +84,17 @@ final class Controller {
         case .reconnect, .switchToPhone:
             guard enabled(), radio.link == .disconnected else { return }
             report(action == .reconnect ? .retrying : .switching)
-            var result = radio.join(hotspot)
+            let result = radio.join(hotspot)
             if case .switchToPhone(let source?) = action, result == .disconnected,
                enabled(), radio.link == .disconnected, (try? radio.visible(source)) == true,
                enabled(), radio.link == .disconnected {
-                result = radio.join(source)
+                _ = radio.join(source)
             }
             guard enabled() else { return }
-            if result != .disconnected {
-                // The radio may have changed again while the join completed.
-                // Refresh once, without scheduling another join recursively.
-                let live = radio.link
-                guard live != .disconnected else { return }
+            // A join may report failure just as macOS reconnects. Only the
+            // last live reading can justify asking the user to intervene.
+            let live = radio.link
+            if live != .disconnected {
                 switch observe(live, now: now) {
                 case .connected: report(.phone)
                 case .home: report(.home)
@@ -102,7 +105,7 @@ final class Controller {
             } else if plan.trip?.retryAt != nil {
                 report(.retrying)
             } else {
-                report(action == .reconnect ? .lost : .manual)
+                report(.manual)
             }
         }
     }

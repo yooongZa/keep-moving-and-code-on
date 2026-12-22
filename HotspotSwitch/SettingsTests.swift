@@ -100,9 +100,7 @@ enum SettingsTests {
         check(MenuPreview.verifyResources())
         checkPresentation()
         checkCodexHistory()
-        let icon = MenuIcon.image()
-        check(icon.isTemplate && icon.size == NSSize(width: 24, height: 18))
-        check(icon.accessibilityDescription == "KEEP MOVING AND CODE ON")
+        checkMenuIcon()
         check(state.canConfigure && state.canStart)
         check(WorkProvider.allCases.allSatisfy(state.detects))
         var signals = state
@@ -427,7 +425,61 @@ enum SettingsTests {
         return s
     }
 
+    private static func checkMenuIcon() {
+        for icon in [MenuIcon.active, .inactive, .unknown] {
+            let image = icon.image()
+            check(image.isTemplate && image.size == NSSize(width: 24, height: 18))
+            check(image.accessibilityDescription == icon.label)
+        }
+        check(MenuIcon.active.label.contains("잠자기 방지 중"))
+        check(MenuIcon.inactive.label.contains("잠자기 방지 해제"))
+        check(MenuIcon.unknown.label.contains("전원 상태 확인"))
+        check(MenuIcon.active.image().tiffRepresentation != MenuIcon.inactive.image().tiffRepresentation)
+        var p = externalTimer().power
+        check(MenuIcon(power: p) == .active)
+        p = PowerSnapshot(hook: .integrated, service: "idle", disabled: true,
+                          lidClosed: false, paused: true, active: 0, seconds: 0)
+        check(MenuIcon(power: p) == .active)
+        p = externalTimer(disabled: nil).power
+        check(MenuIcon(power: p) == .unknown)
+        p = PowerSnapshot(hook: .integrated, service: "idle", disabled: false,
+                          lidClosed: false, paused: false, active: 1, seconds: 0)
+        p.nextExpiry = Date().timeIntervalSince1970 + 580
+        check(MenuIcon(power: p) == .inactive)
+        p.idleSleepPrevented = true
+        check(MenuIcon(power: p) == .active)
+        p.idleSleepPrevented = false
+        check(MenuIcon(power: p) == .inactive)
+        p.manualSeconds = 3600
+        for service in ["arming", "thermal", "low-battery", "active"] {
+            p.service = service
+            check(MenuIcon(power: p) == .inactive)
+        }
+        for confirmed in [sample(manual: 60), sample(closed: true, tools: [.codex]),
+                          sample(closed: true, tools: [], grace: 60)] {
+            check(MenuIcon(power: confirmed.power) == .active)
+        }
+    }
+
     private static func checkPowerNotices() {
+        var notices = PowerNotices()
+        check(notices.trackingResult(true) == nil)
+        check(notices.trackingResult(false) != nil)
+        check(notices.trackingResult(false) == nil && notices.message != nil)
+        check(!notices.record("instructions", failure: false, visibleInSettings: false))
+        check(notices.message == "instructions")
+        check(!notices.record("failed", failure: true, visibleInSettings: true))
+        check(notices.message == "failed")
+        // A previous inline result is not a banner. Allow one if the user
+        // tries again from the status item after closing Settings.
+        check(notices.record("failed", failure: true, visibleInSettings: false))
+        check(!notices.record("failed", failure: true, visibleInSettings: false))
+        notices.commandSucceeded()
+        check(notices.trackingResult(false) == nil && notices.message != nil)
+        check(notices.trackingResult(true) == nil && notices.message == nil)
+        check(notices.record("failed", failure: true, visibleInSettings: false))
+        check(!notices.record("failed", failure: true, visibleInSettings: false))
+        check(notices.trackingResult(false) != nil)
         var s = externalTimer()
         check(s.header.style == .external && s.header.title == "잠자기 방지 중")
         check(s.header.detail.contains("다른 설정") && s.powerButton == nil)
@@ -499,6 +551,11 @@ enum SettingsTests {
         check(detecting.powerOn && detecting.header.style == .active && detecting.timer.title == "잠자기 방지")
         check(detecting.detectionHint == L("Your Mac stays awake during tasks."))
         let confirmedHint = detecting.detectionHint
+        var expiring = detecting
+        let now = Date().timeIntervalSince1970
+        expiring.power.nextExpiry = now + 580
+        check(expiring.detectionHint == L("Detection ends in {0} min without activity.", "10"))
+        check(expiring.preset(60, now: now) == .extend)
         detecting.power.idleSleepPrevented = false
         check(!detecting.powerOn && detecting.header.style == .attention)
         detecting.power.idleSleepPrevented = true
@@ -998,7 +1055,7 @@ enum SettingsTests {
         .foregroundStyle(.white).padding(.horizontal, 16).frame(height: 30)
         .background(.black.opacity(0.22))
         .overlay {
-            Image(nsImage: MenuIcon.image()).renderingMode(.template).foregroundStyle(.white)
+            Image(nsImage: MenuIcon.inactive.image()).renderingMode(.template).foregroundStyle(.white)
                 .frame(width: 42, height: 26)
                 .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
         }

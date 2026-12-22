@@ -1,6 +1,34 @@
 import Foundation
 import ServiceManagement
 
+// Wake recovery and user commands are independent. Waking again should not
+// replay a failed command or hide a tracking issue that is still unresolved.
+struct PowerNotices {
+    private var trackingError: String?
+    private var lastFailureBanner: String?
+    var commandNote: String?
+    var message: String? { commandNote ?? trackingError }
+
+    mutating func trackingResult(_ succeeded: Bool) -> String? {
+        if succeeded { trackingError = nil; return nil }
+        guard trackingError == nil else { return nil }
+        trackingError = L("Open the lid and check task detection settings.")
+        return trackingError
+    }
+
+    mutating func commandSucceeded() {
+        lastFailureBanner = nil
+        commandNote = nil
+    }
+
+    mutating func record(_ text: String, failure: Bool, visibleInSettings: Bool) -> Bool {
+        commandNote = text
+        guard failure, !visibleInSettings, text != lastFailureBanner else { return false }
+        lastFailureBanner = text
+        return true
+    }
+}
+
 enum SettingsPage: Int, CaseIterable, Identifiable {
     case power, detection, hotspot, remote
     var id: Int { rawValue }

@@ -41,6 +41,7 @@ final class ACPower: NSObject {
     private var syncGeneration: UInt = 0
     private var sleeping = false
     private var log: ((String) -> Void)?
+    var onPowerSample: ((PowerSnapshot) -> Void)?
     nonisolated static func batteryPercent() -> Int? {
         let battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard battery != 0 else { return nil }
@@ -182,10 +183,12 @@ final class ACPower: NSObject {
     @objc func poll() {
         guard timer != nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        let power = PowerSnapshot.read()
+        var power = PowerSnapshot.read()
         let sample = Self.sample(power)
         updateIdle(!sleeping && sample.needsIdleProtection(power))
         guard !idleOnly else { return }
+        power.idleSleepPrevented = idleSleepPrevented
+        onPowerSample?(power)
         checkUnplug(power, sample)
         let watch = sample.watchAngle(power) && !sleeping
         sense(watch)

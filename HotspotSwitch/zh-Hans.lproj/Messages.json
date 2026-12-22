@@ -1,6 +1,5 @@
 {
   "Open the lid and check task detection settings.": "请打开屏幕盖并检查任务检测设置。",
-  "Task detection expires in {0} min without activity. Use the menu to stay awake for an hour.": "若无活动，任务检测将在 {0} 分钟后结束。可在菜单中选择保持唤醒一小时。",
   "Couldn’t change the Open at Login setting.": "无法更改“登录时打开”设置。",
   "Open Login Items": "打开登录项",
   "Close": "关闭",

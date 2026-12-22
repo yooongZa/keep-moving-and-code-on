@@ -82,6 +82,10 @@ Set up **iPhone hotspot** only if needed. Open **Settings → Version → Show G
 
 ### Keep Awake status and remote displays
 
+> **Next update** · A filled laptop with a checkmark in the menu bar means sleep prevention is active, including when another setting keeps your Mac awake. An outline means it’s off. Hover over the icon to see the status in words.
+>
+> You won’t see banners when task detection is about to expire, Wi-Fi connects, you pause or resume Keep Awake, or an update is waiting to install. Check the menu for the remaining time near expiry and **Settings → Version** to see why installation is waiting.
+
 - If another setting already prevents sleep, the menu shows **Keeping Mac awake**. **Stop timer** leaves other settings and automatic task detection in place. If Keep Awake fails to start and you see **Set Up Again**, click it and follow the instructions.
 - Turn on **Keep a virtual display awake with the lid closed** in **Settings → Remote display** to use it when the lid is closed and no other display is available. The app prevents its own virtual display from sleeping only while it keeps your Mac awake for a task, timer or post-task delay. It never wakes a sleeping display. If you turned the option off, it stays off after an update.
 
