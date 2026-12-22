@@ -770,14 +770,14 @@ struct SettingsContent: View {
                     Divider()
                     if s.updateAvailable {
                         Button(L("Check for Updates…")) { model.perform(.updateApp) }
-                            .disabled(!s.power.canMaintain)
+                        if let reason = s.updateDelay { Text(reason) }
                     }
                     if s.serviceUpdate || s.power.service == "missing" {
                         Button(L("Install or Update Power Service…")) { model.perform(.updateService) }
                     }
                     Button(L("Remove Integrations and Service…")) { model.perform(.remove) }
                 } label: {
-                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.5"))
+                    Text(L("Version ") + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.5.1"))
                 }.menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel(L("Manage app and service"))
             }

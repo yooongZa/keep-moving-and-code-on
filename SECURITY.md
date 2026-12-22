@@ -22,7 +22,7 @@ The app keeps the departure Wi-Fi name and security type in memory only, so it c
 
 ## Codex recovery and approval · Codex 작업 복구와 승인
 
-Version 3.5 tracks work through local hooks. The release installer targets Apple silicon MacBooks on macOS 26 or later. Codex detection is off by default for new users. When you first connect Codex, review and approve this app’s commands in Codex. Routine updates retain those commands. Review them again if the commands or their approval status change.
+Version 3.5.1 tracks work through local hooks. The release installer targets Apple silicon MacBooks on macOS 26 or later. Codex detection is off by default for new users. When you first connect Codex, review and approve this app’s commands in Codex. Routine updates retain those commands. Review them again if the commands or their approval status change.
 
 Open Codex Settings → Hooks → User configuration. Use “Trust all” only if KEEP MOVING AND CODE ON suggests it and the list contains only this app’s six hooks. Otherwise, expand each entry and trust only the exact command for `codex_awake.py` inside `KEEP MOVING AND CODE ON.app`. “Hook 1” indicates position within an event.
 
@@ -34,7 +34,7 @@ To check approvals, the app verifies the signature of the Codex executable bundl
 
 The app records recovery status and time, overall and per-hook approval status and hashed task identifiers in `state.json`. The app does not copy session files. It keeps prompts, replies, command text and tool output out of its task state. Tracking expires after two hours without matching activity.
 
-3.5 버전은 Mac에서 훅으로 작업을 감지합니다. 배포용 설치 파일은 macOS 26 이상을 사용하는 Apple Silicon MacBook을 지원합니다. 새 계정에서는 Codex 감지가 기본으로 꺼져 있습니다. 처음 연결할 때 Codex에서 이 앱의 명령을 검토하고 승인하세요. 일반 업데이트는 기존 명령을 유지합니다. 명령이나 승인 상태가 바뀌면 다시 확인하세요.
+3.5.1 버전은 Mac에서 훅으로 작업을 감지합니다. 배포용 설치 파일은 macOS 26 이상을 사용하는 Apple Silicon MacBook을 지원합니다. 새 계정에서는 Codex 감지가 기본으로 꺼져 있습니다. 처음 연결할 때 Codex에서 이 앱의 명령을 검토하고 승인하세요. 일반 업데이트는 기존 명령을 유지합니다. 명령이나 승인 상태가 바뀌면 다시 확인하세요.
 
 Codex의 ‘설정 → Hook → 사용자 구성’을 여세요. KEEP MOVING AND CODE ON에서 ‘모두 신뢰’를 권하고 목록에 이 앱의 훅 6개만 보이면 ‘모두 신뢰’를 누르세요. 그 외에는 각 항목을 펼쳐 `KEEP MOVING AND CODE ON.app` 안의 `codex_awake.py`를 실행하는 명령이 이 앱의 명령과 정확히 일치할 때만 승인하세요. ‘훅 1’은 해당 이벤트의 첫 번째 항목이라는 뜻입니다.
 

@@ -4,6 +4,25 @@ import Sparkle
 #endif
 
 extension PowerSnapshot {
+    // Only this app's work and protection need to finish before a restart.
+    // SleepDisabled may belong to the user or another app.
+    var updateDelay: String? {
+        guard stateReadable, codexHistory != "checking", lidClosed != nil else {
+            return L("Waiting to install while task status is checked.")
+        }
+        if active > 0 { return L("The update will install after your tasks finish.") }
+        if manualSeconds != 0 || unplugSeconds != 0 {
+            return L("The update will install after the Keep Awake timer ends.")
+        }
+        if seconds > 0 { return L("Waiting for the post-task delay to end before installing.") }
+        if lidClosed == true { return L("Open the lid to continue installing the update.") }
+        if ["active", "arming", "stopping", "restore-error"].contains(service) {
+            return L("Waiting for Keep Awake to finish before installing.")
+        }
+        return nil
+    }
+
+    // Changing or removing the helper still requires the original power checks.
     var canMaintain: Bool {
         stateReadable && codexHistory != "checking" && lidClosed == false &&
             active == 0 && manualSeconds == 0 && unplugSeconds == 0 && seconds == 0 &&
@@ -27,8 +46,17 @@ enum UpdatePolicy {
 @MainActor final class AppUpdates: NSObject {
     #if canImport(Sparkle)
     private var controller: SPUStandardUpdaterController?
-    private var pending: Timer?
     #endif
+    private let power: () -> PowerSnapshot
+    private var retry: Timer?
+    private var pendingInstall: (() -> Void)?
+    var waiting: Bool { pendingInstall != nil }
+    var notify: ((String) -> Void)?
+
+    init(power: @escaping () -> PowerSnapshot = { PowerSnapshot.read() }) {
+        self.power = power
+    }
+
     var configured: Bool {
         #if canImport(Sparkle)
         controller != nil
@@ -43,34 +71,60 @@ enum UpdatePolicy {
         #endif
     }
     func check() {
+        // Sparkle can only run one session. A waiting update has already been
+        // checked, downloaded and approved. Report its status on repeat clicks.
+        if waiting {
+            resumeIfReady(reportDelay: true)
+            return
+        }
         #if canImport(Sparkle)
-        if PowerSnapshot.read().canMaintain { controller?.checkForUpdates(nil) }
+        controller?.checkForUpdates(nil)
         #endif
+    }
+
+    func postponeIfNeeded(_ install: @escaping () -> Void) -> Bool {
+        clearPendingInstall()
+        guard let reason = power().updateDelay else { return false }
+        pendingInstall = install
+        retry = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                self.resumeIfReady()
+            }
+        }
+        notify?(reason)
+        return true
+    }
+
+    func resumeIfReady(reportDelay: Bool = false) {
+        guard let install = pendingInstall else { return }
+        if let reason = power().updateDelay {
+            if reportDelay { notify?(reason) }
+            return
+        }
+        clearPendingInstall()
+        install()
+    }
+
+    func clearPendingInstall() {
+        retry?.invalidate()
+        retry = nil
+        pendingInstall = nil
     }
 }
 
 #if canImport(Sparkle)
 extension AppUpdates: SPUUpdaterDelegate {
-    func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
-        guard PowerSnapshot.read().canMaintain else {
-            throw NSError(domain: "KeepMoving.Update", code: 1, userInfo: [NSLocalizedDescriptionKey:
-                L("Open the lid and try again after your tasks finish.")])
-        }
-    }
-    func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
-        try self.updater(updater, mayPerform: updateCheck)
-    }
     func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
                  untilInvokingBlock install: @escaping () -> Void) -> Bool {
-        guard !PowerSnapshot.read().canMaintain else { return false }
-        pending?.invalidate()
-        pending = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { timer in
-            if PowerSnapshot.read().canMaintain {
-                timer.invalidate()
-                install()
-            }
-        }
+        guard postponeIfNeeded(install) else { return false }
+        // Hide the consumed Install and Relaunch button while the app waits.
+        controller?.userDriver.dismissUpdateInstallation()
         return true
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        clearPendingInstall()
     }
 }
 #endif

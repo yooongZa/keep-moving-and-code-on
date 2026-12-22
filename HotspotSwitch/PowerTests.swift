@@ -297,6 +297,55 @@ struct PowerTests {
         var unreadable = state()
         unreadable.stateReadable = false
         test(!unreadable.canMaintain)
+        // The app may restart with externally managed sleep prevention. Helper
+        // replacement/removal still follows the stricter maintenance policy.
+        let other = state(.integrated, "preexisting", disabled: true)
+        test(other.updateDelay == nil && !other.canMaintain)
+        test(state(disabled: true).updateDelay == nil)
+        test(state().updateDelay == nil && state(.integrated, "missing").updateDelay == nil)
+        var timed = other
+        timed.manualSeconds = 60
+        var unlimited = other
+        unlimited.manualSeconds = -1
+        var onBattery = other
+        onBattery.unplugSeconds = 600
+        let updating = [job, state(.integrated, "preexisting", disabled: true, active: 2),
+                        timed, unlimited, onBattery, state(seconds: 1), state(closed: true),
+                        state(closed: nil), unreadable, recovering, state(.integrated, "arming"),
+                        state(.integrated, "active", disabled: true), state(.integrated, "stopping"),
+                        state(.integrated, "restore-error")]
+        var current = state()
+        var reads = 0, installs = 0
+        var notices = [String]()
+        let updates = AppUpdates(power: { reads += 1; return current })
+        updates.notify = { notices.append($0) }
+        for sample in updating {
+            current = sample
+            updates.check()
+            test(reads == 0 && !updates.waiting && sample.updateDelay != nil)
+        }
+        // A task starts during download. Only a fresh, safe snapshot can
+        // resume the approved installation, once, even after repeat clicks.
+        current = job
+        test(updates.postponeIfNeeded { installs += 1 })
+        test(updates.waiting && notices == [job.updateDelay!])
+        for sample in updating {
+            current = sample
+            updates.check()
+            updates.resumeIfReady()
+            test(installs == 0 && updates.waiting && notices.last == sample.updateDelay)
+        }
+        current = other
+        updates.resumeIfReady()
+        updates.resumeIfReady()
+        test(installs == 1 && !updates.waiting)
+        test(!updates.postponeIfNeeded { installs += 1 })
+        current = timed
+        test(updates.postponeIfNeeded { installs += 1 })
+        updates.clearPendingInstall()
+        current = state()
+        updates.resumeIfReady()
+        test(installs == 1 && !updates.waiting)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         test(PowerSnapshot.loadState(file)?.isEmpty == true)
         try! Data(#"{"active":{},"manualUntil":-1,"until":0}"#.utf8).write(to: file)

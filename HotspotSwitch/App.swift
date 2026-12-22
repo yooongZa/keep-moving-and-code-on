@@ -19,7 +19,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             if Bundle.main.object(forInfoDictionaryKey: "KMManualShortcuts") as? Bool != true && PhoneFiles(folder: Bundle.main.resourceURL) == nil {
                 print("iPhone shortcut resources missing or invalid"); exit(1)
             }
-            print("KEEP MOVING AND CODE ON 3.5 · resources verified · language=\(AppLanguage.current.rawValue)")
+            print("KEEP MOVING AND CODE ON 3.5.1 · resources verified · language=\(AppLanguage.current.rawValue)")
             return
         }
         if CommandLine.arguments.contains("--check") {
@@ -112,7 +112,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             DispatchQueue.main.async { [weak self] in self?.checkDeadline() }
         }
         checkProviders(atLaunch: true)
-        monitor.log("KEEP MOVING AND CODE ON v3.5 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
+        monitor.log("KEEP MOVING AND CODE ON v3.5.1 hook=\(initial.hook.rawValue) service=\(initial.service) resources=\(PowerResources.verify())")
         remote.start { [weak self] message in self?.monitor.log(message) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke),
             name: NSWorkspace.didWakeNotification, object: nil)
@@ -120,6 +120,10 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             name: NSWorkspace.screensDidWakeNotification, object: nil)
         location.delegate = self
         updatePermission()
+        updater.notify = { [weak self] message in
+            self?.showBanner(message)
+            self?.model.refresh()
+        }
         updater.start()
         if !UserDefaults.standard.bool(forKey: AppPreferences.complete) {
             initialSetup = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -479,12 +483,15 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
             _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
         }
     }
-    @objc private func quit() {
+    @MainActor @objc private func quit() {
         guard !powerBusy else { return }
-        if PowerSnapshot.read().hook == .integrated {
+        if updater.waiting || PowerSnapshot.read().hook == .integrated {
             let alert = NSAlert()
             alert.messageText = L("Quit KEEP MOVING AND CODE ON?")
             alert.informativeText = L("Lid detection, the virtual display and automatic Wi-Fi switching will stop. Your remote session may disconnect. The manual timer stays active until it expires.")
+            if updater.waiting {
+                alert.informativeText = L("Quitting now may install the update. Keep the app open to wait.") + "\n\n" + alert.informativeText
+            }
             alert.addButton(withTitle: L("Quit"))
             alert.addButton(withTitle: L("Cancel"))
             if alert.runModal() != .alertFirstButtonReturn { return }
@@ -542,6 +549,7 @@ final class App: NSObject, NSApplicationDelegate, CLLocationManagerDelegate {
         snapshot.savingPhone = savingPhone
         snapshot.phoneError = phoneError
         snapshot.updateAvailable = updater.configured
+        snapshot.updateDelay = updater.waiting ? power.updateDelay : nil
         snapshot.serviceUpdate = power.needsRepair || (power.service != "missing" && !PowerResources.installedHelperMatches(allowLegacy: false))
         if power.lidClosed == false && power.hasAutoWork {
             snapshot.lidSensorReady = HSLidSensor().angle() >= 0

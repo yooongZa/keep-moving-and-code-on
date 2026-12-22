@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5/KEEP-MOVING-AND-CODE-ON-3.5-30.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5.1/KEEP-MOVING-AND-CODE-ON-3.5.1-31.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -15,13 +15,13 @@
 
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
 
-The [3.5 product specification](docs/APP_SPEC.md) explains when the app keeps your Mac awake, switches to a hotspot and restores a connection.
+The [3.5.1 product specification](docs/APP_SPEC.md) explains when the app keeps your Mac awake, switches to a hotspot and restores a connection.
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
 - **Automatic hotspot switching** — An iPhone automation can turn on Personal Hotspot when your phone loses Wi-Fi. With auto-join enabled, your Mac tries to join the saved hotspot when it loses Wi-Fi. [Set up your hotspot](#remember-one-iphone)
-- **Apple notarization** — The [3.5 build 30 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5) (`.pkg`) is signed with Developer ID and notarized by Apple.
+- **Apple notarization** — The [3.5.1 build 31 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5.1) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
-Version 3.5 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.5.md)
+Version 3.5.1 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.5.1.md)
 
 Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awake with the lid open or closed. Display sleep and the screen saver follow your Mac’s settings. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
 
@@ -29,7 +29,7 @@ Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awak
 
 ## Installation and permissions
 
-**Release 3.5** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
+**Release 3.5.1** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
 1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
 2. If macOS asks for administrator approval, confirm in the installer. The app includes a Keep Awake helper shared by all accounts on this Mac. It accepts requests from the active user, temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
@@ -130,13 +130,17 @@ With Personal Hotspot off, connect your iPhone to Wi-Fi, then disconnect. Person
 
 ## Update or remove
 
+Starting with 3.5.1, you can choose **Settings → Version → Check for Updates…** even while tasks are running. Official releases use Sparkle to check for signed updates. Local builds have no update feed.
+
+After approving an update, leave the app running. Installation waits for the lid to be open and for task recovery, detected tasks, timers and any post-task delay to finish. You can leave other settings that keep your Mac awake turned on.
+
+**If Check for Updates… is dimmed in 3.4 or 3.5**, open the lid, finish your tasks and timers, quit the app and run the 3.5.1 installer from the top of this page.
+
 If your 3.0 installation has no update feed, run the signed installer for the new version manually. After upgrading from 2.8 or 3.0, choose which integrations to migrate. The app backs up recognized hook settings and points them to its bundled scripts. It leaves custom commands in place and displays **Check settings**.
 
 Routine updates preserve settings, registered commands and verification results for unchanged hooks. On relaunch the app checks which saved tasks and timers are still active. Review Codex commands again if they change or you revoke approval. The app never changes your approvals.
 
 Open the lid, finish active tasks and stop all timers. In **Settings**, open the **Version** menu at the bottom. Install any available helper update. Before deleting the app, choose **Remove Integrations and Keep Awake Helper…**.
-
-Official builds with an update feed use Sparkle to check for signed updates and ask before installing. Checks are deferred during task recovery, tasks, timers, the post-task delay and while the lid is closed. Local builds have no feed configured.
 
 The app clears this account’s task integrations, saved hotspot and login item. Complete the administrator prompt to remove the Keep Awake helper for **all users** of this Mac. On a shared Mac, disconnect other users’ tool integrations in their accounts first. If a modified hook blocks removal, review that setting and its backup. After the installer finishes, quit the app, move it to the Trash and disable any iPhone automation in Shortcuts.
 

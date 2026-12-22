@@ -310,6 +310,7 @@ struct SettingsState: Equatable {
     var phoneError: String?
     var lidSensorReady = true
     var updateAvailable = false
+    var updateDelay: String?
     var serviceUpdate = false
     var connectedToPhone: Bool { hotspot != nil && currentLink.network == hotspot }
     var registrationNetwork: String {

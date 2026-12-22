@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5/KEEP-MOVING-AND-CODE-ON-3.5-30.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5.1/KEEP-MOVING-AND-CODE-ON-3.5.1-31.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@
 
 - **合盖时的过热和电池保护** — 当电池电量低于 20%、无法读取电量，或 macOS 报告热状态为 `serious` 或 `critical` 时，App 会允许 Mac 进入睡眠。
 - **自动切换到热点** — iPhone 断开 Wi-Fi 时，可以通过自动化打开个人热点。在 Mac 上开启自动连接后，Mac 断开 Wi-Fi 时会尝试连接已登记的热点。 [设置方法](#记住一台-iphone-的热点)
-- **已通过 Apple 公证** — [3.5 版（构建号 30）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
+- **已通过 Apple 公证** — [3.5.1 版（构建号 31）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5.1)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
 
-3.5 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.5.md)
+3.5.1 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.5.1.md)
 
 打开“防止睡眠”后，Mac 会保持唤醒 1 小时，你也可以直接选择时长。在此期间，无论开盖还是合盖，任务都会继续运行。显示器睡眠和屏幕保护程序按 Mac 的设置运行。设置“自动检测任务”后，连接的编程工具执行任务时也能防止 Mac 睡眠。
 
@@ -27,7 +27,7 @@
 
 ## 安装与权限说明
 
-**发行版 3.5** · 如果你的 MacBook 搭载 Apple 芯片且运行 macOS 26 或更高版本，请下载[最新安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
+**发行版 3.5.1** · 如果你的 MacBook 搭载 Apple 芯片且运行 macOS 26 或更高版本，请下载[最新安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
 1. 打开 MacBook 屏幕，再打开下载的 `.pkg` 文件。如果是更新，请先完成任务、停止计时器并退出旧版 App。
 2. 安装程序会一并安装 App 和防止睡眠助手。如果 macOS 要求管理员认证，请在安装窗口完成认证。这台 Mac 上的所有账户共用防止睡眠助手。助手会根据当前用户的请求临时调整睡眠设置，之后只还原它改动过的设置。屏幕锁定仍然有效。
@@ -128,13 +128,17 @@ App 连续两小时未收到与任务匹配的信号后，会停止跟踪该任�
 
 ## 更新和移除
 
+**从 3.5.1 开始，任务运行时也能选择“设置 → 版本 → 检查更新…”。** 官方版本通过 Sparkle 检查已签名的更新。本地构建的版本未配置更新源。
+
+同意安装后，请保持 App 运行。任务恢复、进行中的任务、计时器和任务结束后的等待时间都结束后，App 会在屏幕盖打开时继续安装。如果其他设置也在防止 Mac 睡眠，你可以保留这些设置。
+
+**如果 3.4 或 3.5 中的“检查更新…”呈灰色**，请打开屏幕盖，完成任务并停止计时器，退出 App，然后运行本页顶部提供的 3.5.1 安装包。
+
 如果安装的 3.0 版未配置更新源，请手动运行已签名的新版安装包。从 2.8 或 3.0 升级后，请选择要迁移的工具集成。App 会备份能识别的钩子设置，并将相关命令指向内置脚本。自定命令会保留，界面会提示**检查设置**。
 
 常规更新会保留设置和已注册的命令。钩子未变时，App 也会保留检测验证结果。重新打开 App 时，它会检查已保存的任务和计时器是否仍在运行。如果命令发生变化或你撤销了批准，请在 Codex 中重新检查。App 不会修改批准设置。
 
 打开屏幕盖，完成正在运行的任务并停止所有计时器。在**设置**底部打开**版本**菜单。如果有助手更新，请安装更新。删除 App 前，请先选择“移除工具集成和防止睡眠助手…”。
-
-配置了更新源的官方版本通过 Sparkle 检查签名更新，并在安装前征求你的同意。正在恢复任务、任务或计时器正在运行、任务结束后仍在等待或屏幕盖已合上时，App 会推迟检查。本地构建的版本未配置更新源。
 
 App 会清除此账户的工具集成、已存热点和登录项。按提示完成管理员认证即可移除此 Mac **所有用户**共用的防止睡眠助手。若多人共用 Mac，请先在其他用户各自的账户中断开工具集成。如果修改过的钩子导致移除中断，请检查相应设置及其备份。安装器完成移除后，退出 App，将其移到废纸篓，并在 iPhone 的“快捷指令”中关闭相关自动化。
 
