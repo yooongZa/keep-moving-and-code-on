@@ -430,11 +430,21 @@ enum SettingsTests {
             let image = icon.image()
             check(image.isTemplate && image.size == NSSize(width: 24, height: 18))
             check(image.accessibilityDescription == icon.label)
+            // Sample inside the screen, clear of the laptop frame at any scale.
+            let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
+            let w = bitmap.pixelsWide, h = bitmap.pixelsHigh
+            func ink(_ x: Int, _ y: Int) -> Bool {
+                bitmap.colorAt(x: x, y: y)!.alphaComponent > 0.2
+            }
+            let hasLogo = (h / 4 ..< 3 * h / 4).contains { y in
+                (w / 4 ..< 3 * w / 4).contains { x in ink(x, y) }
+            }
+            check(hasLogo == (icon == .active))
+            check(!ink(w / 5, h / 2)) // The screen stays unfilled even when active.
         }
         check(MenuIcon.active.label.contains("잠자기 방지 중"))
         check(MenuIcon.inactive.label.contains("잠자기 방지 해제"))
         check(MenuIcon.unknown.label.contains("전원 상태 확인"))
-        check(MenuIcon.active.image().tiffRepresentation != MenuIcon.inactive.image().tiffRepresentation)
         var p = externalTimer().power
         check(MenuIcon(power: p) == .active)
         p = PowerSnapshot(hook: .integrated, service: "idle", disabled: true,

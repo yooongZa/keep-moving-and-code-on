@@ -49,20 +49,9 @@ enum MenuIcon {
             base.curve(to: p(0, 15), controlPoint1: p(0.75, 17), controlPoint2: p(0, 16.3))
             base.fill()
 
-            if self == .active {
-                // Cut the check out of the template so it works on any background.
-                lid.close()
-                lid.windingRule = .evenOdd
-                lid.move(to: p(6.5, 8.5))
-                lid.line(to: p(8, 7))
-                lid.line(to: p(10.5, 9.5))
-                lid.line(to: p(16, 4))
-                lid.line(to: p(17.5, 5.5))
-                lid.line(to: p(10.5, 12.5))
-                lid.close()
-                lid.fill()
-                return true
-            }
+            // Keep the laptop available to open the menu in every state.
+            // Only confirmed protection adds the app logo inside the screen.
+            guard self == .active else { return true }
 
             let arcs = NSBezierPath()
             arcs.lineWidth = 1.5

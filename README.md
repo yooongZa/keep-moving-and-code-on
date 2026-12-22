@@ -82,7 +82,7 @@ Set up **iPhone hotspot** only if needed. Open **Settings → Version → Show G
 
 ### Keep Awake status and remote displays
 
-> **Next update** · A filled laptop with a checkmark in the menu bar means sleep prevention is active, including when another setting keeps your Mac awake. An outline means it’s off. Hover over the icon to see the status in words.
+> **Next update** · The app logo (signal waves and a chain link) inside the laptop icon in the menu bar means your Mac is being kept awake. The logo also appears when another setting prevents sleep. If sleep prevention is off or the app can’t confirm its status, only the laptop outline appears. Hover over the icon to see which state applies.
 >
 > You won’t see banners when task detection is about to expire, Wi-Fi connects, you pause or resume Keep Awake, or an update is waiting to install. Check the menu for the remaining time near expiry and **Settings → Version** to see why installation is waiting.
 
