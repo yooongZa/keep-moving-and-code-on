@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.4/KEEP-MOVING-AND-CODE-ON-3.4-29.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5/KEEP-MOVING-AND-CODE-ON-3.5-30.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@
 
 - **闔上螢幕時的過熱與電池保護** — 當電池電量低於 20%、無法讀取電量，或 macOS 回報熱狀態為 `serious` 或 `critical` 時，App 會允許 Mac 進入睡眠。
 - **自動切換至個人熱點** — iPhone 中斷 Wi-Fi 連線時，可透過自動化操作開啟個人熱點。在 Mac 上開啟自動連線後，Mac 的 Wi-Fi 連線中斷時就會嘗試連上已登記的個人熱點。 [設定方式](#記住一部-iphone)
-- **已通過 Apple 公證** — [3.4 版（組建編號 29）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.4)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
+- **已通過 Apple 公證** — [3.5 版（組建編號 30）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
 
-3.4 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.4.md)
+3.5 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.5.md)
 
 開啟「防止睡眠」後，Mac 會保持喚醒 1 小時，也可以直接選擇時間。在這段時間內，打開或闔上螢幕都能繼續執行任務。顯示器睡眠和螢幕保護程式會依照 Mac 的設定運作。設定「自動偵測任務」後，已連接的程式開發工具執行任務時也會防止 Mac 睡眠。
 
@@ -27,7 +27,7 @@
 
 ## 安裝與權限說明
 
-**發行版 3.4** · 如果你的 MacBook 搭載 Apple 晶片且執行 macOS 26 或以上版本，請下載[最新版安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
+**發行版 3.5** · 如果你的 MacBook 搭載 Apple 晶片且執行 macOS 26 或以上版本，請下載[最新版安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
 1. 打開 MacBook 螢幕，再打開下載的 `.pkg` 檔案。若要更新，請先完成任務、停止計時器並結束舊版 App。
 2. 安裝程式會一併安裝 App 和防止睡眠助手。若 macOS 要求管理者認證，請在安裝視窗完成認證。這台 Mac 上的所有帳號共用防止睡眠助手。助手會依照目前使用者的要求暫時調整睡眠設定，之後只還原它變更的設定。螢幕鎖定仍然有效。
@@ -78,12 +78,10 @@ App 在這台 Mac 上偵測任務，任務狀態中不會儲存提問和回答�
 
 可視需要設定「iPhone 個人熱點」。打開「設定 → 版本 → 再次查看指南」即可查看四步驟指南。
 
-### 開發版的防止睡眠和遠端顯示器
-
-以下變更尚未包含在正式版 3.4 中。
+### 防止睡眠狀態和遠端顯示器
 
 - 如果其他設定已防止 Mac 睡眠，選單會顯示「Mac 正保持喚醒」。按一下「停止計時器」不會影響其他設定或自動偵測任務。如果防止睡眠功能無法啟動，且選單顯示「重新設定」，請按一下按鈕並依照指示操作。
-- 在「設定 → 遠端顯示器」中開啟虛擬顯示器後，若闔上螢幕時沒有其他可用的顯示器，App 會建立虛擬顯示器。只有在 App 為了執行任務、計時或在任務結束後等候而讓 Mac 保持喚醒時，才會讓這個虛擬顯示器保持開啟。App 不會喚醒已休眠的顯示器。如果已關閉此選項，更新後仍會保持關閉。
+- 在「設定 → 遠端顯示器」中開啟「闔上螢幕時保持虛擬顯示器開啟」後，若闔上螢幕時沒有其他可用的顯示器，App 會建立虛擬顯示器。只有在 App 為了執行任務、計時或在任務結束後等候而讓 Mac 保持喚醒時，才會讓這個虛擬顯示器保持開啟。App 不會喚醒已休眠的顯示器。如果已關閉此選項，更新後仍會保持關閉。
 
 ## 確認任務偵測狀態
 
@@ -134,7 +132,7 @@ App 在這台 Mac 上偵測任務，任務狀態中不會儲存提問和回答�
 
 一般更新會保留設定和已註冊的指令。掛鉤未變更時，App 也會保留偵測驗證結果。重新開啟 App 時，會檢查已儲存的任務和計時器是否仍在執行。如果指令有變更或你撤銷了核准，請在 Codex 中重新確認。App 不會修改核准設定。
 
-打開螢幕，完成執行中的任務並停止所有計時器。在「**設定**」下方打開「**版本**」選單。若有助手更新可用，請安裝更新。刪除 App 前，請先移除整合項目和助手。在開發版中，請選取「移除整合項目和防止睡眠助手…」。
+打開螢幕，完成執行中的任務並停止所有計時器。在「**設定**」下方打開「**版本**」選單。若有助手更新可用，請安裝更新。刪除 App 前，請先選取「移除整合項目和防止睡眠助手…」。
 
 已設定更新來源的正式版本會透過 Sparkle 檢查已簽署的更新項目，取得你的同意後才安裝。復原任務、執行任務、計時器運作、任務結束後的等候期間或螢幕闔上時，App 都會延後檢查更新。本機建置版本未設定更新來源。
 

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.4/KEEP-MOVING-AND-CODE-ON-3.4-29.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5/KEEP-MOVING-AND-CODE-ON-3.5-30.pkg"><img src="docs/images/download-en.svg" width="192" alt="Download for Mac (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -15,13 +15,13 @@
 
 A free macOS menu bar app for keeping local tasks running when you close your MacBook. Use a timer or connect Codex, Claude Code, Antigravity or Gemini CLI. Optionally switch to your iPhone’s hotspot when you leave.
 
-The [3.4 product specification](docs/APP_SPEC.md) explains when the app keeps your Mac awake, switches to a hotspot and restores a connection.
+The [3.5 product specification](docs/APP_SPEC.md) explains when the app keeps your Mac awake, switches to a hotspot and restores a connection.
 
 - **Heat and battery protection with the lid closed** — The app stops preventing sleep if the battery drops below 20%, the charge level is unavailable, or macOS reports a `serious` or `critical` thermal state.
 - **Automatic hotspot switching** — An iPhone automation can turn on Personal Hotspot when your phone loses Wi-Fi. With auto-join enabled, your Mac tries to join the saved hotspot when it loses Wi-Fi. [Set up your hotspot](#remember-one-iphone)
-- **Apple notarization** — The [3.4 build 29 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.4) (`.pkg`) is signed with Developer ID and notarized by Apple.
+- **Apple notarization** — The [3.5 build 30 installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5) (`.pkg`) is signed with Developer ID and notarized by Apple.
 
-Version 3.4 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.4.md)
+Version 3.5 supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The Mac app uses its language setting in macOS. The QR guide follows the language preferences of the browser on your iPhone. [Release notes](docs/releases/3.5.md)
 
 Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awake with the lid open or closed. Display sleep and the screen saver follow your Mac’s settings. Optional **Automatic task detection** keeps your Mac awake while a connected coding tool is working.
 
@@ -29,7 +29,7 @@ Turn on **Prevent sleep** for one hour or choose a duration. Your Mac stays awak
 
 ## Installation and permissions
 
-**Release 3.4** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
+**Release 3.5** · The [latest installer](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest) is for Apple silicon MacBooks running macOS 26 or later.
 
 1. Open the lid. If you’re updating, finish your tasks and timers and quit the app. Open the downloaded `.pkg`.
 2. If macOS asks for administrator approval, confirm in the installer. The app includes a Keep Awake helper shared by all accounts on this Mac. It accepts requests from the active user, temporarily adjusts sleep settings and restores only what it changed. Your screen lock stays active.
@@ -80,12 +80,10 @@ When the last task ends with the lid open, automatic protection ends immediately
 
 Set up **iPhone hotspot** only if needed. Open **Settings → Version → Show Guide Again** for the four-step guide.
 
-### Keep Awake and remote displays in the development build
-
-These changes are not included in release 3.4.
+### Keep Awake status and remote displays
 
 - If another setting already prevents sleep, the menu shows **Keeping Mac awake**. **Stop timer** leaves other settings and automatic task detection in place. If Keep Awake fails to start and you see **Set Up Again**, click it and follow the instructions.
-- Enable the virtual display in **Settings → Remote display** to use it when the lid is closed and no other display is available. The app prevents its own virtual display from sleeping only while it keeps your Mac awake for a task, timer or post-task delay. It never wakes a sleeping display. If you turned the option off, it stays off after an update.
+- Turn on **Keep a virtual display awake with the lid closed** in **Settings → Remote display** to use it when the lid is closed and no other display is available. The app prevents its own virtual display from sleeping only while it keeps your Mac awake for a task, timer or post-task delay. It never wakes a sleeping display. If you turned the option off, it stays off after an update.
 
 ## Verify task detection
 
@@ -136,7 +134,7 @@ If your 3.0 installation has no update feed, run the signed installer for the ne
 
 Routine updates preserve settings, registered commands and verification results for unchanged hooks. On relaunch the app checks which saved tasks and timers are still active. Review Codex commands again if they change or you revoke approval. The app never changes your approvals.
 
-Open the lid, finish active tasks and stop all timers. In **Settings**, open the **Version** menu at the bottom. Install any available helper update. Before deleting the app, remove the integrations and the helper. In the development build, choose **Remove Integrations and Keep Awake Helper…**.
+Open the lid, finish active tasks and stop all timers. In **Settings**, open the **Version** menu at the bottom. Install any available helper update. Before deleting the app, choose **Remove Integrations and Keep Awake Helper…**.
 
 Official builds with an update feed use Sparkle to check for signed updates and ask before installing. Checks are deferred during task recovery, tasks, timers, the post-task delay and while the lid is closed. Local builds have no feed configured.
 

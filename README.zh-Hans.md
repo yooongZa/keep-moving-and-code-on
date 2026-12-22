@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.4/KEEP-MOVING-AND-CODE-ON-3.4-29.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5/KEEP-MOVING-AND-CODE-ON-3.5-30.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@
 
 - **合盖时的过热和电池保护** — 当电池电量低于 20%、无法读取电量，或 macOS 报告热状态为 `serious` 或 `critical` 时，App 会允许 Mac 进入睡眠。
 - **自动切换到热点** — iPhone 断开 Wi-Fi 时，可以通过自动化打开个人热点。在 Mac 上开启自动连接后，Mac 断开 Wi-Fi 时会尝试连接已登记的热点。 [设置方法](#记住一台-iphone-的热点)
-- **已通过 Apple 公证** — [3.4 版（构建号 29）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.4)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
+- **已通过 Apple 公证** — [3.5 版（构建号 30）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
 
-3.4 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.4.md)
+3.5 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.5.md)
 
 打开“防止睡眠”后，Mac 会保持唤醒 1 小时，你也可以直接选择时长。在此期间，无论开盖还是合盖，任务都会继续运行。显示器睡眠和屏幕保护程序按 Mac 的设置运行。设置“自动检测任务”后，连接的编程工具执行任务时也能防止 Mac 睡眠。
 
@@ -27,7 +27,7 @@
 
 ## 安装与权限说明
 
-**发行版 3.4** · 如果你的 MacBook 搭载 Apple 芯片且运行 macOS 26 或更高版本，请下载[最新安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
+**发行版 3.5** · 如果你的 MacBook 搭载 Apple 芯片且运行 macOS 26 或更高版本，请下载[最新安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
 1. 打开 MacBook 屏幕，再打开下载的 `.pkg` 文件。如果是更新，请先完成任务、停止计时器并退出旧版 App。
 2. 安装程序会一并安装 App 和防止睡眠助手。如果 macOS 要求管理员认证，请在安装窗口完成认证。这台 Mac 上的所有账户共用防止睡眠助手。助手会根据当前用户的请求临时调整睡眠设置，之后只还原它改动过的设置。屏幕锁定仍然有效。
@@ -78,12 +78,10 @@ App 在这台 Mac 上检测任务，任务状态中不保存提问和回答的�
 
 可根据需要设置“iPhone 个人热点”。打开“设置 → 版本 → 再次查看指南”可查看四步指南。
 
-### 开发版中的防止睡眠和远程显示
-
-以下更改尚未包含在正式版 3.4 中。
+### 防止睡眠状态和远程显示
 
 - 如果其他设置已阻止 Mac 睡眠，菜单会显示“Mac 正保持唤醒”。点按“停止计时器”不会影响其他设置或自动检测任务。如果防止睡眠功能无法启动，且菜单显示“重新设置”，请点按该按钮并按照提示操作。
-- 在“设置 → 远程显示”中开启虚拟显示器后，如果合盖时没有其他可用的显示器，App 会创建虚拟显示器。仅当 App 为了执行任务、计时或在任务结束后等待而让 Mac 保持唤醒时，才会让这个虚拟显示器保持开启。App 不会唤醒已休眠的显示器。如果关闭了此选项，更新后它会保持关闭。
+- 在“设置 → 远程显示”中开启“合上屏幕时保持虚拟显示器常亮”后，如果合盖时没有其他可用的显示器，App 会创建虚拟显示器。仅当 App 为了执行任务、计时或在任务结束后等待而让 Mac 保持唤醒时，才会让这个虚拟显示器保持开启。App 不会唤醒已休眠的显示器。如果关闭了此选项，更新后它会保持关闭。
 
 ## 验证任务检测
 
@@ -134,7 +132,7 @@ App 连续两小时未收到与任务匹配的信号后，会停止跟踪该任�
 
 常规更新会保留设置和已注册的命令。钩子未变时，App 也会保留检测验证结果。重新打开 App 时，它会检查已保存的任务和计时器是否仍在运行。如果命令发生变化或你撤销了批准，请在 Codex 中重新检查。App 不会修改批准设置。
 
-打开屏幕盖，完成正在运行的任务并停止所有计时器。在**设置**底部打开**版本**菜单。如果有助手更新，请安装更新。删除 App 前，请先移除工具集成和助手。在开发版中，选择“移除工具集成和防止睡眠助手…”。
+打开屏幕盖，完成正在运行的任务并停止所有计时器。在**设置**底部打开**版本**菜单。如果有助手更新，请安装更新。删除 App 前，请先选择“移除工具集成和防止睡眠助手…”。
 
 配置了更新源的官方版本通过 Sparkle 检查签名更新，并在安装前征求你的同意。正在恢复任务、任务或计时器正在运行、任务结束后仍在等待或屏幕盖已合上时，App 会推迟检查。本地构建的版本未配置更新源。
 
