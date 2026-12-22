@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5.1/KEEP-MOVING-AND-CODE-ON-3.5.1-31.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5.2/KEEP-MOVING-AND-CODE-ON-3.5.2-32.pkg"><img src="docs/images/download-zh-Hant.svg" width="192" alt="下載 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@
 
 - **闔上螢幕時的過熱與電池保護** — 當電池電量低於 20%、無法讀取電量，或 macOS 回報熱狀態為 `serious` 或 `critical` 時，App 會允許 Mac 進入睡眠。
 - **自動切換至個人熱點** — iPhone 中斷 Wi-Fi 連線時，可透過自動化操作開啟個人熱點。在 Mac 上開啟自動連線後，Mac 的 Wi-Fi 連線中斷時就會嘗試連上已登記的個人熱點。 [設定方式](#記住一部-iphone)
-- **已通過 Apple 公證** — [3.5.1 版（組建編號 31）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5.1)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
+- **已通過 Apple 公證** — [3.5.2 版（組建編號 32）安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5.2)（`.pkg`）已使用 Developer ID 簽署並通過 Apple 公證。
 
-3.5.1 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.5.1.md)
+3.5.2 版支援繁體中文、簡體中文、日文、韓文和英文。Mac 上的介面會依照 macOS 為此 App 設定的語言顯示。掃描 QR Code 後，設定指南會依照 iPhone 瀏覽器的偏好語言顯示，也可以在頁面上自行切換語言。 [版本說明](docs/releases/3.5.2.md)
 
 開啟「防止睡眠」後，Mac 會保持喚醒 1 小時，也可以直接選擇時間。在這段時間內，打開或闔上螢幕都能繼續執行任務。顯示器睡眠和螢幕保護程式會依照 Mac 的設定運作。設定「自動偵測任務」後，已連接的程式開發工具執行任務時也會防止 Mac 睡眠。
 
@@ -27,7 +27,7 @@
 
 ## 安裝與權限說明
 
-**發行版 3.5.1** · 如果你的 MacBook 搭載 Apple 晶片且執行 macOS 26 或以上版本，請下載[最新版安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
+**發行版 3.5.2** · 如果你的 MacBook 搭載 Apple 晶片且執行 macOS 26 或以上版本，請下載[最新版安裝套件](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
 1. 打開 MacBook 螢幕，再打開下載的 `.pkg` 檔案。若要更新，請先完成任務、停止計時器並結束舊版 App。
 2. 安裝程式會一併安裝 App 和防止睡眠助手。若 macOS 要求管理者認證，請在安裝視窗完成認證。這台 Mac 上的所有帳號共用防止睡眠助手。助手會依照目前使用者的要求暫時調整睡眠設定，之後只還原它變更的設定。螢幕鎖定仍然有效。
@@ -80,7 +80,7 @@ App 在這台 Mac 上偵測任務，任務狀態中不會儲存提問和回答�
 
 ### 防止睡眠狀態和遠端顯示器
 
-> **下次更新** · 選單列的筆記型電腦圖像中出現 App 標誌（無線訊號和鏈環）時，表示 Mac 正保持喚醒。其他設定防止 Mac 睡眠時也會顯示此標誌。如果防止睡眠功能已關閉或 App 無法確認目前的狀態，圖像就只會顯示筆記型電腦的輪廓。將指標移到圖像上即可區分這兩種情況。
+> **3.5.2** · 選單列的筆記型電腦圖像中出現 App 標誌（無線訊號和鏈環）時，表示 Mac 正保持喚醒。其他設定防止 Mac 睡眠時也會顯示此標誌。如果防止睡眠功能已關閉或 App 無法確認目前的狀態，圖像就只會顯示筆記型電腦的輪廓。將指標移到圖像上即可區分這兩種情況。
 >
 > 任務偵測即將到期、Wi-Fi 連線成功、暫停或恢復防止睡眠、延後安裝更新時，都不會顯示橫幅。偵測即將到期時，可在選單中查看剩餘時間。若要瞭解延後安裝的原因，請打開「設定 → 版本」。
 
@@ -136,7 +136,7 @@ App 在這台 Mac 上偵測任務，任務狀態中不會儲存提問和回答�
 
 同意安裝後，請讓 App 保持執行。等到任務復原、執行中的任務、計時器和任務結束後的等候時間都結束，App 會在螢幕蓋打開時繼續安裝。若其他設定也在防止 Mac 睡眠，你可以保留這些設定。
 
-**若 3.4 或 3.5 中的「檢查更新項目…」呈灰色**，請打開螢幕蓋，完成任務並停止計時器，結束 App，然後執行本頁頂端提供的 3.5.1 安裝套件。
+**若 3.4 或 3.5 中的「檢查更新項目…」呈灰色**，請打開螢幕蓋，完成任務並停止計時器，結束 App，然後執行本頁頂端提供的 3.5.2 安裝套件。
 
 若已安裝的 3.0 版未設定更新來源，請手動執行已簽署的新版安裝程式。從 2.8 或 3.0 版升級後，請選取要移轉的整合項目。App 會備份可識別的掛鉤設定，並改為使用內建指令碼。若有自訂指令，App 會保留原有內容並顯示「**檢查設定**」。
 

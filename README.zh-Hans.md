@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5.1/KEEP-MOVING-AND-CODE-ON-3.5.1-31.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
+  <a href="https://github.com/yooongZa/keep-moving-and-code-on/releases/download/v3.5.2/KEEP-MOVING-AND-CODE-ON-3.5.2-32.pkg"><img src="docs/images/download-zh-Hans.svg" width="192" alt="下载 Mac 版 (.pkg)"></a>
 </p>
 
 <h1 align="center">KEEP MOVING AND CODE ON</h1>
@@ -17,9 +17,9 @@
 
 - **合盖时的过热和电池保护** — 当电池电量低于 20%、无法读取电量，或 macOS 报告热状态为 `serious` 或 `critical` 时，App 会允许 Mac 进入睡眠。
 - **自动切换到热点** — iPhone 断开 Wi-Fi 时，可以通过自动化打开个人热点。在 Mac 上开启自动连接后，Mac 断开 Wi-Fi 时会尝试连接已登记的热点。 [设置方法](#记住一台-iphone-的热点)
-- **已通过 Apple 公证** — [3.5.1 版（构建号 31）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5.1)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
+- **已通过 Apple 公证** — [3.5.2 版（构建号 32）安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/tag/v3.5.2)（`.pkg`）已使用 Developer ID 签名并通过 Apple 公证。
 
-3.5.1 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.5.1.md)
+3.5.2 版支持英语、韩语、日语、简体中文和繁体中文。Mac 端使用 macOS 为此 App 选择的语言。扫码打开的设置指南会根据 iPhone 浏览器的语言偏好显示，也可以在页面上手动切换语言。 [发行说明](docs/releases/3.5.2.md)
 
 打开“防止睡眠”后，Mac 会保持唤醒 1 小时，你也可以直接选择时长。在此期间，无论开盖还是合盖，任务都会继续运行。显示器睡眠和屏幕保护程序按 Mac 的设置运行。设置“自动检测任务”后，连接的编程工具执行任务时也能防止 Mac 睡眠。
 
@@ -27,7 +27,7 @@
 
 ## 安装与权限说明
 
-**发行版 3.5.1** · 如果你的 MacBook 搭载 Apple 芯片且运行 macOS 26 或更高版本，请下载[最新安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
+**发行版 3.5.2** · 如果你的 MacBook 搭载 Apple 芯片且运行 macOS 26 或更高版本，请下载[最新安装包](https://github.com/yooongZa/keep-moving-and-code-on/releases/latest)。
 
 1. 打开 MacBook 屏幕，再打开下载的 `.pkg` 文件。如果是更新，请先完成任务、停止计时器并退出旧版 App。
 2. 安装程序会一并安装 App 和防止睡眠助手。如果 macOS 要求管理员认证，请在安装窗口完成认证。这台 Mac 上的所有账户共用防止睡眠助手。助手会根据当前用户的请求临时调整睡眠设置，之后只还原它改动过的设置。屏幕锁定仍然有效。
@@ -80,7 +80,7 @@ App 在这台 Mac 上检测任务，任务状态中不保存提问和回答的�
 
 ### 防止睡眠状态和远程显示
 
-> **下次更新** · 菜单栏的笔记本电脑图标中出现应用标志（无线信号和链环）时，表示 Mac 正保持唤醒。其他设置阻止 Mac 睡眠时也会显示该标志。如果防止睡眠功能已关闭或应用无法确认当前状态，图标就只显示笔记本电脑的轮廓。将指针移到图标上即可区分这两种情况。
+> **3.5.2** · 菜单栏的笔记本电脑图标中出现应用标志（无线信号和链环）时，表示 Mac 正保持唤醒。其他设置阻止 Mac 睡眠时也会显示该标志。如果防止睡眠功能已关闭或应用无法确认当前状态，图标就只显示笔记本电脑的轮廓。将指针移到图标上即可区分这两种情况。
 >
 > 任务检测即将到期、Wi-Fi 连接成功、暂停或恢复防止睡眠、推迟安装更新时，都不会显示横幅。检测即将到期时，可在菜单中查看剩余时间。要了解推迟安装的原因，请打开“设置 → 版本”。
 
@@ -136,7 +136,7 @@ App 连续两小时未收到与任务匹配的信号后，会停止跟踪该任�
 
 同意安装后，请保持 App 运行。任务恢复、进行中的任务、计时器和任务结束后的等待时间都结束后，App 会在屏幕盖打开时继续安装。如果其他设置也在防止 Mac 睡眠，你可以保留这些设置。
 
-**如果 3.4 或 3.5 中的“检查更新…”呈灰色**，请打开屏幕盖，完成任务并停止计时器，退出 App，然后运行本页顶部提供的 3.5.1 安装包。
+**如果 3.4 或 3.5 中的“检查更新…”呈灰色**，请打开屏幕盖，完成任务并停止计时器，退出 App，然后运行本页顶部提供的 3.5.2 安装包。
 
 如果安装的 3.0 版未配置更新源，请手动运行已签名的新版安装包。从 2.8 或 3.0 升级后，请选择要迁移的工具集成。App 会备份能识别的钩子设置，并将相关命令指向内置脚本。自定命令会保留，界面会提示**检查设置**。
 
